@@ -28,7 +28,7 @@ svg{flex-shrink:0}
 .panel{background:var(--panel);border-color:var(--line);backdrop-filter:none;margin-top:14px}
 .panel-head{padding:14px 20px;align-items:center;flex-wrap:nowrap}
 .panel-head h2{font-size:.94rem;font-weight:750}
-.panel-head>.label{font-weight:500;font-size:.73rem}
+.panel-head>.label{font-weight:500;font-size:.75rem}
 .panel-body{padding:20px}
 .label{letter-spacing:0;font-weight:600}
 .primary,.secondary,.small-btn,.danger-btn,.ok-btn{min-height:44px;font-weight:700;border-radius:11px}
@@ -62,7 +62,7 @@ details[open]>summary::after{content:"−"}
 .result-card{display:block;min-height:0;background:var(--panel2);padding:14px;border-radius:12px}
 .result-main{display:block}
 .result-card .value{font-size:1rem;font-weight:650;line-height:1.65;min-height:0;margin-top:5px;white-space:normal;overflow-wrap:anywhere}
-.result-card .label{font-size:.73rem;color:var(--muted)}
+.result-card .label{font-size:.75rem;color:var(--muted)}
 .result-quick-actions{margin-top:8px;display:flex;justify-content:space-between;gap:8px}
 .result-quick-actions .small-btn span,.result-quick-actions .lock-label span{display:inline}
 .result-quick-actions .small-btn{min-height:44px}
@@ -103,7 +103,7 @@ details[open]>summary::after{content:"−"}
 .choice-title{font-size:1rem}
 .choice-search-wrap{padding:12px 16px 8px}
 .quick-choice-filters{display:flex;gap:8px;padding:0 16px 10px}
-.quick-choice-filters select{flex:1;min-width:0;font-size:14px}
+.quick-choice-filters select{flex:1;min-width:0;font-size:16px}
 .quick-choice-filters button{flex-shrink:0;min-height:44px;padding:8px 10px;font-size:.8rem}
 .choice-category-wrap{flex-shrink:0;margin:0 16px 8px;padding:0;border:1px solid var(--line);border-radius:10px;max-height:32dvh;overflow:auto}
 .choice-category-wrap[open]{padding:0 12px 12px}
@@ -208,7 +208,7 @@ footer{font-size:.7rem;padding:22px 0}
  .brand{gap:8px}.brand h1{font-size:1.05rem}.brand svg{width:26px;height:26px}
  .header-help{font-size:.75rem}
  .tabs,:root[data-theme="dark"] .tabs{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:60;width:100%;border:0;border-top:1px solid var(--line);border-radius:0;background:var(--panel);margin:0;padding:6px max(8px,env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;box-shadow:0 -4px 20px #21162e04}
- .tab-btn{flex-direction:column;gap:3px;min-height:56px;padding:6px 2px;font-size:.7rem;font-weight:600;box-shadow:none;border-radius:10px}
+ .tab-btn{flex-direction:column;gap:3px;min-height:56px;padding:6px 2px;font-size:.75rem;font-weight:600;box-shadow:none;border-radius:10px}
  .tab-btn svg{width:22px;height:22px}
  .mode-switch{margin:0 0 12px;max-width:none}
  .mode-switch button,.section-nav button{font-size:.82rem}
@@ -216,7 +216,7 @@ footer{font-size:.7rem;padding:22px 0}
  .panel{margin-top:12px;border-radius:15px}
  .panel-head{padding:12px 14px;gap:8px}
  .panel-head h2{font-size:.85rem}
- .panel-head>.label{font-size:.65rem;max-width:55%;text-align:right}
+ .panel-head>.label{font-size:.75rem;max-width:55%;text-align:right}
  .panel-body{padding:14px}
  #screen-gacha{padding-bottom:72px}
  #screen-gacha>.panel:first-of-type{margin-top:0}
@@ -237,7 +237,7 @@ footer{font-size:.7rem;padding:22px 0}
  #screen-gacha[data-mode="simple"] #gachaCharacterSlot .result-main{display:block}
  #screen-gacha[data-mode="simple"] .result-card .value{margin:0}
  #screen-gacha[data-mode="simple"] #gachaCharacterSlot .value{margin-top:5px}
- #screen-gacha[data-mode="simple"] .result-card .label{font-size:.7rem}
+ #screen-gacha[data-mode="simple"] .result-card .label{font-size:.75rem}
  .locked-indicator{margin:2px 0 0;display:none}
  .result-grid .result-card.locked .locked-indicator{display:block}
  .gacha-primary-actions{position:fixed;bottom:calc(69px + env(safe-area-inset-bottom));left:0;right:0;margin:0;padding:10px max(12px,env(safe-area-inset-right)) 10px max(12px,env(safe-area-inset-left));gap:8px;background:var(--panel);border-top:1px solid var(--line);z-index:50}
@@ -295,14 +295,14 @@ footer{font-size:.7rem;padding:22px 0}
  #gachaCharacterSlot .choose-character{grid-column:1/-1;width:100%}
  .manage-filters{grid-template-columns:1fr}
  .library-search-row{grid-template-columns:1fr}
- .tab-btn{font-size:.6rem}
+ .tab-btn{font-size:.75rem}
 }
 /* 2026-10 改修：作品タブ・選択画面の見出し・ガチャ演出 */
 .section-nav{grid-template-columns:none;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column}
 .screen>.panel{scroll-margin-top:76px}
-#gachaCharacterSlot .result-card{position:relative;overflow:hidden;background:linear-gradient(135deg,var(--soft) 0%,color-mix(in srgb,var(--accent2) 16%,var(--soft)) 100%)}
+#gachaCharacterSlot .result-card{position:relative;overflow:hidden;background:var(--soft)}
 #gachaCharacterSlot .result-card::after{content:"✦";position:absolute;top:10px;right:14px;font-size:1rem;color:color-mix(in srgb,var(--accent2) 55%,transparent);pointer-events:none}
-.gacha-primary-actions .primary,#rollAll{background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 70%,var(--accent2)));color:#fff;border:0}
+.gacha-primary-actions .primary,#rollAll{background:var(--accent);color:#fff;border:0}
 :root[data-theme="dark"] .gacha-primary-actions .primary,:root[data-theme="dark"] #rollAll{color:#20162c}
 @keyframes dg-reveal{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
 @keyframes dg-glow{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--accent2) 45%,transparent)}100%{box-shadow:0 0 0 14px transparent}}
@@ -325,7 +325,7 @@ footer{font-size:.7rem;padding:22px 0}
 .work-row-count{font-size:.78rem;color:var(--muted);white-space:nowrap;font-weight:500}
 .work-row-count strong{color:var(--accent);font-size:.95rem}
 .work-row-meter{grid-column:1/-1;height:4px;border-radius:4px;background:var(--soft);overflow:hidden}
-.work-row-meter span{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,var(--accent),var(--accent2))}
+.work-row-meter span{display:block;height:100%;border-radius:4px;background:var(--accent)}
 .work-body{padding:0 14px 14px}
 .work-actions{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
 .work-actions .small-btn{min-height:40px;font-size:.76rem}
