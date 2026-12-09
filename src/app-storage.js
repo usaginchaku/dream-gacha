@@ -1,13 +1,13 @@
 (function(root){
   "use strict";
-  const D=root.DreamGachaData||{SETTINGS_KEY:"dreamGachaSettings",SETTINGS_VERSION:47,BACKUP_SCHEMA:"dream-gacha.full-backup",BACKUP_VERSION:4};
+  const D=root.DreamGachaData||{SETTINGS_KEY:"dreamGachaSettings",SETTINGS_VERSION:48,BACKUP_SCHEMA:"dream-gacha.full-backup",BACKUP_VERSION:4};
   const C=root.DreamGachaContext||(typeof require!=="undefined"?require("./app-context.js"):null);
   const clone=v=>v===undefined?undefined:JSON.parse(JSON.stringify(v));
   const P=root.DreamGachaPrompts||(typeof require!=="undefined"?require("./app-prompts.js"):null);
   function promptSettings(source){return {...C.fields(source),basePromptLabel:String(source.basePromptLabel||""),basePromptReference:clone(source.basePromptReference||null),promptVersions:clone(source.promptVersions||[])}}
   function plainSettings(source){
     if(!source||typeof source!=="object")throw new Error("設定データが不正です");
-    return {version:D.SETTINGS_VERSION,favoriteResetRevision:source.favoriteResetRevision===1?1:0,...promptSettings(source),requestProtagonist:clone(source.requestProtagonist??null),conditionEditMode:!!source.conditionEditMode,editingPresetId:String(source.editingPresetId||""),supportingSituation:String(source.supportingSituation||""),characters:clone(source.characters||[]),pools:clone(source.pools||{}),basePrompt:String(source.basePrompt||""),protagonistProfile:String(source.protagonistProfile||""),workProtagonistProfiles:clone(source.workProtagonistProfiles||{}),worldMode:String(source.worldMode||"canon"),themeMode:String(source.themeMode||"system"),freeExtra:String(source.freeExtra||""),promptDraftSnapshot:clone(source.promptDraftSnapshot||null),deletedSeedIds:[...(source.deletedSeedIds||[])],characterId:source.characterId||null,values:clone(source.values||{}),locks:clone(source.locks||{}),filters:{...(source.filters||{}),workIncluded:[...(source.filters?.workIncluded||[])],workExcluded:[...(source.filters?.workExcluded||[])],seriesIncluded:[...(source.filters?.seriesIncluded||[])],seriesExcluded:[...(source.filters?.seriesExcluded||[])],tags:[...(source.filters?.tags||[])],characterIncluded:[...(source.filters?.characterIncluded||[])],characterExcluded:[...(source.filters?.characterExcluded||[])]},manage:clone(source.manage||{}),categoryInclude:clone(source.categoryInclude||{}),categoryExcluded:Object.fromEntries(Object.entries(source.categoryExcluded||{}).map(([k,v])=>[k,[...(v||[])]])),presets:clone(source.presets||[])};
+    return {version:D.SETTINGS_VERSION,favoriteResetRevision:source.favoriteResetRevision===1?1:0,...promptSettings(source),requestProtagonist:clone(source.requestProtagonist??null),conditionEditMode:!!source.conditionEditMode,editingPresetId:String(source.editingPresetId||""),supportingSituation:String(source.supportingSituation||""),promptVariant:typeof source.promptVariant==="string"&&source.promptVariant&&(typeof PROMPT_VARIANT_IDS==="undefined"||PROMPT_VARIANT_IDS.includes(source.promptVariant))?source.promptVariant:"generic",wrapCodeBlock:!!source.wrapCodeBlock,characters:clone(source.characters||[]),pools:clone(source.pools||{}),basePrompt:String(source.basePrompt||""),protagonistProfile:String(source.protagonistProfile||""),workProtagonistProfiles:clone(source.workProtagonistProfiles||{}),worldMode:String(source.worldMode||"canon"),themeMode:String(source.themeMode||"system"),freeExtra:String(source.freeExtra||""),promptDraftSnapshot:clone(source.promptDraftSnapshot||null),deletedSeedIds:[...(source.deletedSeedIds||[])],characterId:source.characterId||null,values:clone(source.values||{}),locks:clone(source.locks||{}),filters:{...(source.filters||{}),workIncluded:[...(source.filters?.workIncluded||[])],workExcluded:[...(source.filters?.workExcluded||[])],seriesIncluded:[...(source.filters?.seriesIncluded||[])],seriesExcluded:[...(source.filters?.seriesExcluded||[])],tags:[...(source.filters?.tags||[])],characterIncluded:[...(source.filters?.characterIncluded||[])],characterExcluded:[...(source.filters?.characterExcluded||[])]},manage:clone(source.manage||{}),categoryInclude:clone(source.categoryInclude||{}),categoryExcluded:Object.fromEntries(Object.entries(source.categoryExcluded||{}).map(([k,v])=>[k,[...(v||[])]])),presets:clone(source.presets||[])};
   }
   function validateRecipeFields(raw){
     if(raw.requestProtagonist!=null){
@@ -17,6 +17,8 @@
     if(raw.supportingSituation!==undefined&&typeof raw.supportingSituation!=="string")throw new Error("補助シチュが不正です");
     if(raw.conditionEditMode!==undefined&&typeof raw.conditionEditMode!=="boolean")throw new Error("条件の編集状態が不正です");
     if(raw.editingPresetId!==undefined&&typeof raw.editingPresetId!=="string")throw new Error("編集中の保存条件IDが不正です");
+    if(raw.promptVariant!==undefined&&(typeof raw.promptVariant!=="string"||(typeof PROMPT_VARIANT_IDS!=="undefined"&&!PROMPT_VARIANT_IDS.includes(raw.promptVariant))))throw new Error("出力先AIの指定が不正です");
+    if(raw.wrapCodeBlock!==undefined&&typeof raw.wrapCodeBlock!=="boolean")throw new Error("コードブロック設定が不正です");
   }
   function validateSettings(raw){
     if(raw?.favoriteResetRevision!==undefined&&![0,1].includes(raw.favoriteResetRevision))throw new Error("favoriteResetRevision が不正です");
@@ -89,6 +91,7 @@
     for(const n of data.novels||[])for(const key of ["generationAi","generationModel"]){
       if(n[key]!==undefined&&typeof n[key]!=="string")throw new Error(`夢小説の ${key} は文字列で指定してください`);
     }
+    for(const n of data.novels||[])if(n.promptVariant!==undefined&&typeof n.promptVariant!=="string")throw new Error("夢小説の promptVariant は文字列で指定してください");
     return data;
   }
   async function restoreAtomically(adapters,next){

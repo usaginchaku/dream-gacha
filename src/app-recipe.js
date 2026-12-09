@@ -8,15 +8,20 @@
    workProtagonistProfile:override&&override.work===work?override.workProtagonistProfile:(workSelect?.value===work?workField.value:workProtagonistProfileFor(work))};
  }
  function baseText(){const field=$("#basePrompt");return field?(field.value.trim()||DEFAULT_BASE_PROMPT):(state.basePrompt||DEFAULT_BASE_PROMPT)}
+ function currentPromptVariant(){const select=$("#promptVariant"),value=select?select.value:(state.promptVariant||"generic");return typeof PROMPT_VARIANT_IDS!=="undefined"&&PROMPT_VARIANT_IDS.includes(value)?value:"generic"}
+ function currentWrapCodeBlock(){const box=$("#wrapCodeBlock");return box?box.checked:!!state.wrapCodeBlock}
  function read(){
   return D.makeSnapshot({character:currentCharacter(),...state.values,supportingSituation:state.supportingSituation,
-   freeExtra:$("#freeExtra").value,...profiles(),worldMode:state.worldMode,promptContext:DreamGachaContextUI.capture()});
+   freeExtra:$("#freeExtra").value,...profiles(),worldMode:state.worldMode,promptVariant:currentPromptVariant(),promptContext:DreamGachaContextUI.capture()});
  }
  function isCurrent(){
   const snap=state.promptDraftSnapshot;if(!snap)return false;
   const base=snap.promptRecord?.revision?.baseText??snap.promptBaseText;
   // Legacy text without a recorded template remains usable, but its provenance is unknown.
-  return typeof base==="string"&&base===baseText()&&D.sameConditions(read(),snap);
+  // The output options are not part of the conditions, so compare them here:
+  // a draft built for another AI target or wrap setting counts as stale.
+  const snapVariant=root.DreamGachaPrompts?root.DreamGachaPrompts.promptVariantOf(snap):(snap.promptVariant||"generic");
+  return typeof base==="string"&&base===baseText()&&D.sameConditions(read(),snap)&&snapVariant===currentPromptVariant()&&(!!snap.wrapCodeBlock)===currentWrapCodeBlock();
  }
  function manualSnapshot(){return {...read(),prompt:$("#output").value,promptBaseText:baseText()}}
  function hasManualPrompt(){
@@ -47,6 +52,8 @@
   const p=profiles();
   for(const [id,key] of [["#requestProtagonistProfile","protagonistProfile"],["#requestWorkProtagonistProfile","workProtagonistProfile"]]){const field=$(id);if(field&&field.value!==p[key])field.value=p[key];}
   const notice=$("#requestProtagonistStatus");if(notice)notice.textContent=state.requestProtagonist?"今回の夢主設定を使用中。標準設定は変わりません。":"標準の夢主設定を使用中。ここでの変更は今回だけに適用します。";
+  const variantField=$("#promptVariant");if(variantField&&variantField.value!==(state.promptVariant||"generic"))variantField.value=state.promptVariant||"generic";
+  const wrapField=$("#wrapCodeBlock");if(wrapField&&wrapField.checked!==!!state.wrapCodeBlock)wrapField.checked=!!state.wrapCodeBlock;
   const update=$("#updateCurrentPreset");if(update)update.hidden=!state.presets.some(p=>p.id===state.editingPresetId);
   refresh();
  }
@@ -89,10 +96,10 @@
   const resolved=DreamGachaContextUI.resolve();
   if(resolved.errors.length){DreamGachaContextUI.renderPreview();root.DreamGachaExperience?.showCustom("contextPreview");showToast("適用する設定を確認してください");return false;}
   const world=WORLD_MODES[state.worldMode]||WORLD_MODES[DEFAULT_WORLD_MODE],conditions=read();
-  const prompt=D.formatPrompt({...conditions,basePrompt:state.basePrompt,protagonistProfile:resolved.protagonist,workProtagonistProfile:resolved.workProtagonist,contextSections:resolved.sections,worldModeLabel:world.label,worldModePrompt:world.prompt});
+  const prompt=D.formatPrompt({...conditions,basePrompt:state.basePrompt,protagonistProfile:resolved.protagonist,workProtagonistProfile:resolved.workProtagonist,contextSections:resolved.sections,worldModeLabel:world.label,worldModePrompt:world.prompt,wrapCodeBlock:currentWrapCodeBlock()});
   const previous=state.promptDraftSnapshot,previousOutput=$("#output").value;
   const promptRecord={revision:rememberPromptRevision(),assembledPrompt:prompt};
-  state.promptDraftSnapshot={...conditions,prompt,promptRecord};$("#output").value=prompt;
+  state.promptDraftSnapshot={...conditions,wrapCodeBlock:currentWrapCodeBlock(),prompt,promptRecord};$("#output").value=prompt;
   try{save()}catch(error){state.promptDraftSnapshot=previous;$("#output").value=previousOutput;refresh();return false;}
   renderPromptVersionEditor();render();
   if(explicit){if(root.DreamGachaExperience)root.DreamGachaExperience.showPrompt();else $("#output").scrollIntoView({behavior:"smooth",block:"center"});}
@@ -116,6 +123,8 @@
    $("#recipe-"+key).addEventListener("input",e=>{state.values[key]=e.target.value;state.conditionEditMode=true;updateCard(key);schedulePromptDraftSave();refresh();});
   }
   $("#recipeSupportingSituation").addEventListener("input",e=>{state.supportingSituation=e.target.value;state.conditionEditMode=true;schedulePromptDraftSave();refresh();});
+  const variantSelect=$("#promptVariant");if(variantSelect)variantSelect.addEventListener("change",e=>{state.promptVariant=e.target.value;save();refresh();});
+  const wrapBox=$("#wrapCodeBlock");if(wrapBox)wrapBox.addEventListener("change",e=>{state.wrapCodeBlock=e.target.checked;save();refresh();});
   $("#requestProtagonistProfile").addEventListener("input",editProtagonist);
   $("#requestWorkProtagonistProfile").addEventListener("input",editProtagonist);
   $("#useStandardProtagonist").addEventListener("click",()=>{

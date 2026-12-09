@@ -3,11 +3,25 @@
   const text=v=>String(v??"");
   const clone=v=>JSON.parse(JSON.stringify(v));
   function splitNovelPaste(value){
-    const source=text(value),newline=/\r\n|\n|\r/.exec(source);
+    let source=text(value);
+    // A story copied with its code block (the opt-in output style) arrives
+    // fenced: strip a matching opening/closing fence pair first so the title
+    // line inside becomes the first line. Anything else is left untouched.
+    const lines=source.split(/\r\n|\n|\r/);
+    let closing=lines.length-1;
+    if(lines[closing]==="")closing--; // one trailing line break after the fence
+    if(closing>=2&&/^```[^`]*$/.test(lines[0].trim())&&lines[closing].trim()==="```")source=lines.slice(1,closing).join("\n");
+    const newline=/\r\n|\n|\r/.exec(source);
     if(!newline)return null;
     const title=source.slice(0,newline.index).trim(),body=source.slice(newline.index+newline[0].length);
     // Keep the body byte-for-byte after the title separator, including blank lines.
     return title&&body.trim()?{title,body}:null;
+  }
+  // The variant a snapshot was generated with. Records made before the
+  // variant field existed read back as the standard "generic".
+  function promptVariantOf(snapshot){
+    const variant=text(snapshot?.promptVariant);
+    return typeof PROMPT_VARIANT_IDS!=="undefined"&&PROMPT_VARIANT_IDS.includes(variant)&&variant!=="generic"?variant:"generic";
   }
   function headerVersion(value){return text(value).split(/\r?\n/,1)[0].match(/夢小説生成プロンプト\s+Ver\.([\d]+(?:\.[\d]+)+)/)?.[1]||null}
   function validRevision(r){
@@ -69,10 +83,10 @@
     const appliedContext=appliedContextForExport(snapshot);
     if(appliedContext)delete snapshot.promptContext;
     return {schema:"dream-gacha.novel-export",version:appliedContext?2:1,...(appliedContext?{contextScope:"applied-only"}:{}),exportedAt:now||new Date().toISOString(),
-      novel:{id:n.id,title:text(n.title),body:text(n.body),memo:text(n.memo),generationAi:text(n.generationAi),generationModel:text(n.generationModel),favorite:!!n.favorite,createdAt:n.createdAt,updatedAt:n.updatedAt,snapshot},
+      novel:{id:n.id,title:text(n.title),body:text(n.body),memo:text(n.memo),generationAi:text(n.generationAi),generationModel:text(n.generationModel),promptVariant:promptVariantOf(n.snapshot),favorite:!!n.favorite,createdAt:n.createdAt,updatedAt:n.updatedAt,snapshot},
       prompt:{text:prompt,record,versionId:record?.revision.id||null,headerVersion:headerVersion(prompt),status:record?"recorded":"unknown",...(appliedContext?{appliedContext}:{})},
       annotation:{sourceNovelId:n.id,text:text(n.body),offsetUnit:"UTF-16",reviewStatus:"unknown",annotations:[]}};
   }
-  root.DreamGachaPrompts={splitNovelPaste,headerVersion,validRevision,captureRevision,revisionLabel,promptRecord,promptSummary,lineDiff,novelExport};
+  root.DreamGachaPrompts={splitNovelPaste,promptVariantOf,headerVersion,validRevision,captureRevision,revisionLabel,promptRecord,promptSummary,lineDiff,novelExport};
   if(typeof module!=="undefined"&&module.exports)module.exports=root.DreamGachaPrompts;
 })(typeof globalThis!=="undefined"?globalThis:this);

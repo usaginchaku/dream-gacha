@@ -9,8 +9,16 @@
     // A base prompt may put the placeholder between its first half and its
     // closing half (final check / output). Conditions belong at the placeholder;
     // without one they keep following the whole base prompt, as before.
-    const head=mark>=0?base.slice(0,mark).replace(/\s+$/,""):base;
-    const tail=mark>=0?base.slice(mark+CONDITION_PLACEHOLDER.length).replace(/^\s+/,""):"";
+    let head=mark>=0?base.slice(0,mark).replace(/\s+$/,""):base;
+    let tail=mark>=0?base.slice(mark+CONDITION_PLACEHOLDER.length).replace(/^\s+/,""):"";
+    // 「コードブロックで囲む」ON replaces only the bundled plain-text output
+    // clause with the code-block instruction. Custom base prompts keep their
+    // own output contract because the exact bundled wording will not match.
+    if(input.wrapCodeBlock&&typeof CODE_BLOCK_OUTPUT_INSTRUCTION!=="undefined"){
+      const plainClause="Markdownの見出し（#）、太字（**）、箇条書き、水平線、コードブロックは使わないでください。";
+      if(tail.includes(plainClause))tail=tail.replace(plainClause,CODE_BLOCK_OUTPUT_INSTRUCTION);
+      else if(head.includes(plainClause))head=head.replace(plainClause,CODE_BLOCK_OUTPUT_INSTRUCTION);
+    }
     const parts=[head,"","【キャラ】",c?.name||""];
     if(c?.work)parts.push("","【作品】",c.work);
     if(c?.series)parts.push("","【部・シリーズ】",c.series);
@@ -23,13 +31,17 @@
     for(const section of input.contextSections||[])if(section.text)parts.push("",`【${section.title}】`,text(section.text));
     if(free)parts.push("","【自由な追加指定】",free);
     if(tail)parts.push("",tail);
+    // The LLM tail block goes after the whole base prompt (i.e. right after
+    // its output section). "generic" and unknown ids append nothing.
+    const variantBlock=(typeof PROMPT_VARIANT_BLOCKS!=="undefined"&&PROMPT_VARIANT_BLOCKS[input.promptVariant])||"";
+    if(variantBlock)parts.push("",variantBlock);
     return parts.join("\n").trim()+"\n";
   }
   function makeSnapshot(input,now){
     const c=input.character;
     return {character:c?{id:text(c.id),name:text(c.name),work:text(c.work),series:text(c.series),tags:Array.isArray(c.tags)?[...c.tags]:[],heightText:text(c.heightText),heightCm:Number.isFinite(c.heightCm)?c.heightCm:null}:null,
       relationship:text(input.relationship),situation:text(input.situation),mood:text(input.mood),extra:text(input.extra),freeExtra:text(input.freeExtra),
-      protagonistProfile:text(input.protagonistProfile),workProtagonistProfile:text(input.workProtagonistProfile),worldMode:text(input.worldMode),prompt:text(input.prompt),...(input.supportingSituation?{supportingSituation:text(input.supportingSituation)}:{}),...(input.promptBaseText!==undefined?{promptBaseText:text(input.promptBaseText)}:{}),...(input.promptRecord?{promptRecord:clone(input.promptRecord)}:{}),...(input.promptContext?{promptContext:clone(input.promptContext)}:{}),savedAt:now||new Date().toISOString()};
+      protagonistProfile:text(input.protagonistProfile),workProtagonistProfile:text(input.workProtagonistProfile),worldMode:text(input.worldMode),prompt:text(input.prompt),...(input.promptVariant!==undefined?{promptVariant:text(input.promptVariant)}:{}),...(input.supportingSituation?{supportingSituation:text(input.supportingSituation)}:{}),...(input.promptBaseText!==undefined?{promptBaseText:text(input.promptBaseText)}:{}),...(input.promptRecord?{promptRecord:clone(input.promptRecord)}:{}),...(input.promptContext?{promptContext:clone(input.promptContext)}:{}),savedAt:now||new Date().toISOString()};
   }
   function resolveSnapshot(snapshot,characters,defaultProfile){
     const s=snapshot&&typeof snapshot==="object"?snapshot:{};
