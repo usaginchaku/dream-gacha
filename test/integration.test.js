@@ -102,8 +102,8 @@ async function main(){
  const src=[...index.matchAll(/<script src="([^"]+)"><\/script>/g)].map(x=>x[1]);
   assert.deepEqual(src.slice(0,7),["src/app-data.js?v=54","src/app-context.js?v=48","src/app-domain.js?v=50","src/app-prompts.js?v=49","src/app-storage.js?v=54","src/app-ui.js?v=46","src/character-format.js?v=50"]);
  assert.match(src[7],/^data\/character-data\.generated\.js\?v=[a-f0-9]{12}$/);
-  assert.deepEqual(src.slice(8),["src/seed-data.js?v=54","src/stage-presets.js?v=52","src/app-context-ui.js?v=48","src/app-character-card-ui.js?v=48","src/app-recipe.js?v=50","src/app-works-ui.js?v=51","src/app-experience.js?v=50","src/app.js?v=53"]);
-  for(const stylesheet of ["styles.css","mobile-ui.css"])assert.ok(index.includes(`href="assets/${stylesheet}?v=52"`));
+  assert.deepEqual(src.slice(8),["src/seed-data.js?v=54","src/stage-presets.js?v=52","src/app-context-ui.js?v=48","src/app-character-card-ui.js?v=48","src/app-recipe.js?v=51","src/app-works-ui.js?v=51","src/app-experience.js?v=51","src/app.js?v=54"]);
+  for(const stylesheet of ["styles.css","mobile-ui.css"])assert.ok(index.includes(`href="assets/${stylesheet}?v=53"`));
  assert.equal(index.includes("お嬢様"),false);
  assert.equal(index.includes("data-mobile-category-mode"),false);
  assert.equal(index.includes('id="characterPicker"'),false);
@@ -111,6 +111,8 @@ async function main(){
  for(const id of ["gachaHeightDetails","manageHeightDetails","candidateSelectionSummary","clearCandidateRules"])assert.ok(index.includes(`id="${id}"`));
  for(const id of ["gachaFilterDetails","filterSummaryMeta","themeMode","gachaWorkChips","gachaSeriesChips","manageWorkChips","manageSeriesChips","importReplaceAllButton","backupRestoreStatus"])assert.ok(index.includes(`id="${id}"`));
  assert.ok(index.indexOf('id="gachaCharacterSlot"')<index.indexOf('id="gachaFilterDetails"'),"direct character selection must precede optional filters");
+ assert.ok(index.includes('id="simpleWorkSelect"'),"simple mode must offer a work entry point");
+ assert.ok(index.indexOf('id="simpleWorkSelect"')<index.indexOf('id="gachaCharacterSlot"'),"the simple work picker must precede the character slot");
  assert.ok(index.indexOf('id="rollAll"')>index.indexOf('id="resultGrid"')&&index.indexOf('id="rollAll"')<index.indexOf('id="promptPreview"'),"roll and copy actions must stay together after results and before optional prompt editing");
  for(const pane of ["novels","presets","save"])assert.ok(index.includes(`data-library-pane="${pane}"`));
  for(const pane of ["list","add","files"])assert.ok(index.includes(`data-manager-pane="${pane}"`));

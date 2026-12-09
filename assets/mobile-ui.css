@@ -43,6 +43,10 @@ summary{min-height:46px;font-weight:650;font-size:.86rem;padding:13px 16px}
 details>summary::after{content:"＋"}
 details[open]>summary::after{content:"−"}
 #screen-gacha[data-mode="simple"] .custom-only{display:none!important}
+#screen-gacha[data-mode="custom"] .simple-only{display:none!important}
+.simple-work-picker{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.simple-work-picker label{flex-shrink:0;font-size:.82rem;font-weight:650;color:var(--muted)}
+.simple-work-picker select{flex:1;min-width:0}
 #gachaCharacterSlot{margin-bottom:14px}
 #gachaCharacterSlot .result-card{display:grid;background:var(--soft);border:0;border-radius:14px;grid-template-columns:minmax(0,1fr) auto;padding:16px;gap:10px 12px;min-height:0}
 #gachaCharacterSlot .result-main{grid-column:1/-1;display:block}
@@ -55,9 +59,9 @@ details[open]>summary::after{content:"−"}
 #gachaCharacterSlot .favorite-btn{font-size:1.25rem;width:44px;height:44px;padding:0;border:0;color:var(--accent);background:transparent}
 .lock-label{min-height:44px;font-size:.8rem;gap:7px}
 .lock-label.is-locked{color:var(--accent)}
-#gachaCharacterSlot .locked-indicator{display:none}
 .locked-indicator{display:none;font-size:.66rem;color:var(--accent);margin-left:8px}
 .result-card.locked .locked-indicator{display:inline}
+.result-card.locked button.locked-indicator{display:inline-block;font-size:.75rem;font-weight:700;color:var(--accent);background:var(--panel);border:1px solid var(--accent);border-radius:999px;padding:8px 12px;min-height:36px;cursor:pointer}
 .result-grid{gap:10px;grid-template-columns:1fr 1fr}
 .result-card{display:block;min-height:0;background:var(--panel2);padding:14px;border-radius:12px}
 .result-main{display:block}
