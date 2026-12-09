@@ -80,7 +80,7 @@
  }
  function build(explicit=true){
   if(hasManualPrompt()){
-   if(!explicit){refresh();showToast("手編集した文を残しました。更新する場合はプロンプトを生成してください");return false;}
+   if(!explicit){refresh();showToast("手編集した文を残しました。「プロンプトをコピー」でそのままコピーできます");return false;}
    if(!confirm("完成欄の手編集を新しいプロンプトで置き換えますか？残す場合はキャンセルして文をコピーしてください。"))return false;
   }
   syncScenario();
@@ -110,7 +110,13 @@
   catch(error){root.DreamGachaExperience?.showPrompt();showToast("コピーできませんでした。完成欄から選択してコピーしてください");return false;}
  }
  async function copy(){
-  if((!$("#output").value.trim()||!isCurrent())&&build(false)===false){if(hasManualPrompt())root.DreamGachaExperience?.showPrompt();return false;}
+  // Hand-edited text is copied as-is. Rebuilding would discard the edit, and
+  // simple mode shows no "プロンプトを生成" button to recover with, so routing
+  // a hand edit through build() left copy as a dead end.
+  if(hasManualPrompt()){
+   const copied=await copyStored();if(copied)setStatus("お使いのAIに貼り付けられます");return copied;
+  }
+  if((!$("#output").value.trim()||!isCurrent())&&build(false)===false)return false;
   const copied=await copyStored();if(copied)setStatus("お使いのAIに貼り付けられます");return copied;
  }
  function editProtagonist(){

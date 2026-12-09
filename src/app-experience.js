@@ -40,7 +40,8 @@
     if(!ready)return;
     const character=currentCharacter();
     const label=document.querySelector("#rollAll span");
-    if(label)label.textContent=state.locks.character&&character?"シチュを回す":"ガチャを回す";
+    // The main action keeps one name; a locked character is shown on its card, not by renaming the button.
+    if(label)label.textContent="ガチャを回す";
     const locked=DreamGachaData.SNAPSHOT_KEYS.filter(key=>state.locks[key]);
     const link=document.querySelector("#activeSettingsLink");
     const settings=state.promptContextOverride?.settings||state.promptSettings;

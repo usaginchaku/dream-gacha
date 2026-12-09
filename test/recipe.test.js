@@ -26,13 +26,42 @@ test("edited conditions save without an old prompt; unedited output rebuilds on 
  assert.equal(run(a,"DreamGachaRecipe.isCurrent()"),true);
 });
 
-test("copy never replaces a stale hand edit; explicit generation asks and preserves on cancel",async()=>{
- const a=app();run(a,"buildPrompt(false);state.values.mood='照れくさい';copyTextToClipboard=async()=>{throw Error('must not copy')};");
+test("copy uses a stale hand edit as-is; explicit generation asks and preserves on cancel",async()=>{
+ const a=app();run(a,"buildPrompt(false);state.values.mood='照れくさい';globalThis.copied='';copyTextToClipboard=async text=>{copied=text};");
  a.get("#output").value="手編集で残したい文章";
- assert.equal(await run(a,"copyPrompt()"),false);assert.equal(a.get("#output").value,"手編集で残したい文章");
+ assert.equal(await run(a,"copyPrompt()"),true);assert.equal(run(a,"copied"),"手編集で残したい文章");assert.equal(a.get("#output").value,"手編集で残したい文章");
  assert.equal(json(a,"snapshotCurrentConditions()").prompt,"");
  a.context.confirm=()=>false;assert.equal(run(a,"buildPrompt()"),false);assert.equal(a.get("#output").value,"手編集で残したい文章");
  a.context.confirm=()=>true;assert.equal(run(a,"buildPrompt()"),true);assert.match(a.get("#output").value,/照れくさい/);
+});
+
+test("rollAll warns when the locked character is outside the current filters and keeps it",()=>{
+ const a=app();
+ run(a,"state.locks.character=true;state.filters.workIncluded=new Set(['別作品']);globalThis.toasts=[];showToast=message=>{toasts.push(message)};");
+ assert.equal(run(a,"rollAll()"),true);
+ assert.equal(run(a,"state.characterId"),"c1");
+ assert.match(run(a,"toasts.join(' ')"),/固定中の「人物」は現在の絞り込み条件に合わないため/);
+ assert.match(a.get("#rollFeedback").textContent,/固定中の「人物」/);
+});
+
+test("rollAll does not warn when the locked character matches the filters",()=>{
+ const a=app();
+ run(a,"state.locks.character=true;globalThis.toasts=[];showToast=message=>{toasts.push(message)};");
+ assert.equal(run(a,"rollAll()"),true);
+ assert.equal(run(a,"state.characterId"),"c1");
+ assert.equal(a.get("#rollFeedback").textContent,"組み合わせを更新しました");
+ assert.doesNotMatch(run(a,"toasts.join(' ')"),/絞り込み条件に合わない/);
+});
+
+test("simple work picker narrows the draw pool through the shared work filter",()=>{
+ const a=app();run(a,"renderManager=()=>{};");
+ run(a,"setSimpleWorkFilter('別作品')");
+ assert.deepEqual(json(a,"[...state.filters.workIncluded]"),["別作品"]);
+ assert.deepEqual(json(a,"filteredCharacters().map(c=>c.id)"),["c2"]);
+ assert.equal(a.get("#simpleWorkSelect").value,"別作品");
+ run(a,"setSimpleWorkFilter('')");
+ assert.deepEqual(json(a,"[...state.filters.workIncluded]"),[]);
+ assert.deepEqual(json(a,"filteredCharacters().map(c=>c.id)"),["c1","c2"]);
 });
 
 test("empty output is generated before copy even when its saved conditions match",async()=>{

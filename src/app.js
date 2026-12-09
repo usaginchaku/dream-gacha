@@ -783,7 +783,7 @@ function renderResultCards(){
  for(const key of Object.keys(META)){
   const card=document.createElement("div");card.className="result-card";card.dataset.key=key;
   const character=key==="character";
-  card.innerHTML=`<div class="result-main"><div class="label">${META[key].label}<span class="locked-indicator">固定中</span></div><div class="value" data-value="${key}">—</div></div>
+  card.innerHTML=`<div class="result-main"><div class="label">${META[key].label}${character?'<button type="button" class="locked-indicator unlock-indicator" data-unlock="character" aria-label="キャラの固定を解除する">固定中（タップで解除）</button>':'<span class="locked-indicator">固定中</span>'}</div><div class="value" data-value="${key}">—</div></div>
   ${character?'<button class="choose-character" data-quick-choose type="button">キャラを選ぶ <span aria-hidden="true">↗</span></button>':""}
   <div class="result-quick-actions${character?"":" custom-only"}"><button class="small-btn" data-reroll="${key}" aria-label="${META[key].label}を引き直す">↻ <span>引き直す</span></button><label class="lock-label"><input type="checkbox" data-lock="${key}" aria-label="${META[key].label}を固定"> <span>${character?"このキャラを固定":"固定"}</span></label>${character?'<button class="favorite-btn" data-favorite-current type="button" aria-label="現在のキャラをお気に入りにする">☆</button>':""}</div>
   <details class="result-detail custom-only"><summary>選ぶ・カテゴリ</summary><div class="result-detail-content"><div class="result-category-status" data-category-status="${key}">カテゴリ指定なし</div><div class="card-actions"><button class="small-btn choose-btn" data-choose="${key}" type="button">候補から選ぶ</button></div></div></details>`;
@@ -794,6 +794,7 @@ function renderResultCards(){
  }
  for(const container of [grid,characterSlot]){
  container.addEventListener("click",e=>{
+  const unlock=e.target.closest("[data-unlock]");if(unlock)return unlockResult(unlock.dataset.unlock);
   const quick=e.target.closest("[data-quick-choose]");if(quick)return openChooser("character",true,quick);
   const ch=e.target.closest("[data-choose]");if(ch)return openChooser(ch.dataset.choose,false,ch);
   const b=e.target.closest("[data-reroll]");if(b){rollOne(b.dataset.reroll,true);return revealResults([b.dataset.reroll]);}
@@ -803,6 +804,12 @@ function renderResultCards(){
  }
 }
 function updateLock(k){document.querySelector(`.result-card[data-key="${k}"]`)?.classList.toggle("locked",!!state.locks[k]);updateResultBulkActions();globalThis.DreamGachaExperience?.refresh()}
+function unlockResult(key){
+ if(!state.locks[key])return;
+ state.locks[key]=false;
+ const input=document.querySelector(`[data-lock="${key}"]`);if(input)input.checked=false;
+ updateLock(key);save();showToast("固定を解除しました");
+}
 function currentCharacter(){return state.characters.find(c=>c.id===state.characterId&&!c.archived)||null}
 function activeCharacters(){return state.characters.filter(c=>!c.archived)}
 function baseFilteredCharacters(){
@@ -894,7 +901,24 @@ function renderGachaFilters(){
  const selectedTagCount=state.filters.tags.size;
  const tagSummary=$("#tagFilterSummary");
  if(tagSummary)tagSummary.textContent=selectedTagCount?`＋ 印象タグでさらに絞り込む（${selectedTagCount}個選択中）`:"＋ 印象タグでさらに絞り込む（任意）";
- renderPicker();renderCandidatePreview();renderSuggestions();updateCategoryStatus("character");
+ renderPicker();renderCandidatePreview();renderSuggestions();updateCategoryStatus("character");syncSimpleWorkSelect();
+}
+// Simple mode gets a single work entry point. It writes to the same
+// filters.workIncluded set the custom facet chips use, so the draw path
+// (matchesSharedFilters -> filteredCharacters) needs no new mechanism.
+function syncSimpleWorkSelect(){
+ const select=$("#simpleWorkSelect");if(!select)return;
+ const works=unique(state.characters.map(c=>c.work));
+ const included=[...state.filters.workIncluded].filter(work=>works.includes(work));
+ const current=included.length===1?included[0]:"";
+ const options='<option value="">すべての作品</option>'+works.map(work=>`<option value="${esc(work)}">${esc(work)}</option>`).join("");
+ if(select.innerHTML!==options)select.innerHTML=options;
+ if(select.value!==current)select.value=current;
+}
+function setSimpleWorkFilter(work){
+ state.filters.workIncluded=work?new Set([work]):new Set();
+ if(work)state.filters.workExcluded.delete(work);
+ renderGachaFilters();renderManager();save();
 }
 function renderPicker(){
  const candidates=filteredCharacters(),works=new Set(candidates.map(c=>c.work)),mode=WORLD_MODES[state.worldMode]||WORLD_MODES[DEFAULT_WORLD_MODE];
@@ -1029,10 +1053,15 @@ function rollAll(){
  const emptyKey=Object.keys(META).find(key=>!state.locks[key]&&!(key==="character"?filteredCharacters():worldEligiblePool(key).filter(value=>categoryPass(key,value))).length);
  if(emptyKey){const message=`${META[emptyKey].label}の候補が0件です。絞り込みを見直してください`;showToast(message);if($("#rollFeedback"))$("#rollFeedback").textContent=message;globalThis.DreamGachaExperience?.showCustom(emptyKey==="character"?"gachaFilterDetails":"resultGrid");return false;}
  if(Object.keys(META).every(key=>state.locks[key])){showToast("すべて固定中です。引き直す項目の固定を解除してください");return false;}
+ // A locked character outside the current filters is kept by design, but never silently:
+ // the user must be able to tell that the draw ignored their filters for this slot.
+ const lockedCharacter=state.locks.character?currentCharacter():null;
+ const lockWarning=lockedCharacter&&!filteredCharacters().some(c=>c.id===lockedCharacter.id)?`固定中の「${lockedCharacter.name}」は現在の絞り込み条件に合わないため、条件の対象外としてそのまま残します`:null;
  state.conditionEditMode=false;
  for(const key of Object.keys(META))rollOne(key,false);
  DreamGachaRecipe.render();const built=buildPrompt(false);
- if(built&&$("#rollFeedback"))$("#rollFeedback").textContent="組み合わせを更新しました";
+ if(built&&$("#rollFeedback"))$("#rollFeedback").textContent=lockWarning||"組み合わせを更新しました";
+ if(built&&lockWarning)showToast(lockWarning);
  if(built)revealResults(Object.keys(META).filter(key=>!state.locks[key]));
  return built;
 }
@@ -1544,6 +1573,7 @@ function init(){
  $("#themeMode").addEventListener("change",e=>setTheme(e.target.value));
   $("#reloadApp").addEventListener("click",reloadApp);
  $("#rollAll").addEventListener("click",rollAll);$("#buildPrompt").addEventListener("click",()=>buildPrompt(true));$("#copyPrompt").addEventListener("click",copyPrompt);
+ $("#simpleWorkSelect").addEventListener("change",e=>setSimpleWorkFilter(e.target.value));
  $("#saveCurrentPreset").addEventListener("click",saveCurrentConditionsPreset);$("#openNovelSave").addEventListener("click",prepareNovelSave);$("#savePresetFromLibrary").addEventListener("click",saveCurrentConditionsPreset);$("#saveNovel").addEventListener("click",saveNovelArchive);
   $("#novelSearch").addEventListener("input",renderNovelList);$("#novelBody").addEventListener("input",()=>$("#novelBodyCount").textContent=fmtChars(novelCharCount($("#novelBody").value)));$("#novelFavoriteOnly").addEventListener("click",()=>{novelFavoriteOnly=!novelFavoriteOnly;$("#novelFavoriteOnly").classList.toggle("active",novelFavoriteOnly);renderNovelList()});$("#output").addEventListener("input",()=>{if(state.promptDraftSnapshot?.prompt)state.promptDraftSnapshot.prompt=$("#output").value;else state.promptDraftSnapshot=DreamGachaRecipe.manualSnapshot();refreshPromptStatus();schedulePromptDraftSave()});
  $("#presetList").addEventListener("click",e=>{const a=e.target.closest("[data-apply-preset]");if(a){const p=state.presets.find(x=>x.id===a.dataset.applyPreset);if(p)applySnapshot(p.snapshot,p.id);return}const r=e.target.closest("[data-reroll-preset]");if(r){const p=state.presets.find(x=>x.id===r.dataset.rerollPreset);if(p)rerollSnapshotScenario(p.snapshot);return}const d=e.target.closest("[data-delete-preset]");if(d){const p=state.presets.find(x=>x.id===d.dataset.deletePreset);if(p&&confirm(`「${p.name}」を削除しますか？`)){state.presets=state.presets.filter(x=>x.id!==p.id);save();renderPresetList()}}});
