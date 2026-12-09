@@ -42,7 +42,7 @@
     if(setting.style)textRows.push(`<details><summary>文章の好み</summary><pre>${esc(setting.style)}</pre></details>`);
     if(result.stage)textRows.push(`<details><summary>舞台：${esc(result.stage.title)}（版 ${result.stage.revision}）</summary><p>${esc(readableScope(result.stage))}・${esc(modes[result.stage.worldMode])}</p><pre>${esc(result.stage.body)}</pre>${referenceHtml(result.stage)}</details>`);
     for(const {entry:e,active,reason} of result.rows){
-      textRows.push(`<div class="context-applied-row"><label><input type="checkbox" data-context-apply="${esc(e.id)}"${active?" checked":""}> ${esc(e.title)}</label><span class="label">${esc(reason)}・版 ${e.revision}</span><details><summary>内容と適用条件</summary><p>${esc(readableScope(e))}${e.characterNote?`・${esc(C.characterNoteLabel(e,setting))}`:""}${e.kind==="protagonist"?`・${e.protagonistMode==="replace"?"共通・作品別の夢主設定を置き換え":"夢主設定に追加"}`:""}</p><pre>${esc(e.body)}</pre>${referenceHtml(e)}</details></div>`);
+      textRows.push(`<div class="context-applied-row"><label class="lock-label"><input type="checkbox" data-context-apply="${esc(e.id)}"${active?" checked":""}> ${esc(e.title)}</label><span class="label">${esc(reason)}・版 ${e.revision}</span><details><summary>内容と適用条件</summary><p>${esc(readableScope(e))}${e.characterNote?`・${esc(C.characterNoteLabel(e,setting))}`:""}${e.kind==="protagonist"?`・${e.protagonistMode==="replace"?"共通・作品別の夢主設定を置き換え":"夢主設定に追加"}`:""}</p><pre>${esc(e.body)}</pre>${referenceHtml(e)}</details></div>`);
     }
     list.innerHTML=textRows.join("")||'<p class="manager-note">該当する舞台・補足はありません。共通の夢主設定と作品別設定を使用します。</p>';
     $("#contextAppliedCount").textContent=`舞台 ${result.stage?1:0}件・補足 ${result.rows.filter(r=>r.active).length}件${result.replacement?"・夢主を置き換え":""}`;

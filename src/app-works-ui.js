@@ -90,5 +90,14 @@
       refreshRow(row);
     });
   }
-  root.DreamGachaWorksUI={init,render};
+  function openWork(work){
+    if(!work)return;
+    openWorks.add(work);
+    render();
+    setTimeout(()=>{
+      const row=[...document.querySelectorAll("#workList .work-row")].find(el=>el.dataset.work===work);
+      row?.scrollIntoView?.({behavior:"smooth",block:"start"});
+    },140);
+  }
+  root.DreamGachaWorksUI={init,render,openWork};
 })(typeof globalThis!=="undefined"?globalThis:this);
