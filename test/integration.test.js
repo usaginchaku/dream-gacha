@@ -100,9 +100,9 @@ async function main(){
  const appSource=fs.readFileSync(path.join(root,"src/app.js"),"utf8");
  const styleSource=fs.readFileSync(path.join(root,"assets/styles.css"),"utf8");
  const src=[...index.matchAll(/<script src="([^"]+)"><\/script>/g)].map(x=>x[1]);
-  assert.deepEqual(src.slice(0,7),["src/app-data.js?v=53","src/app-context.js?v=48","src/app-domain.js?v=49","src/app-prompts.js?v=48","src/app-storage.js?v=53","src/app-ui.js?v=46","src/character-format.js?v=50"]);
+  assert.deepEqual(src.slice(0,7),["src/app-data.js?v=54","src/app-context.js?v=48","src/app-domain.js?v=50","src/app-prompts.js?v=49","src/app-storage.js?v=54","src/app-ui.js?v=46","src/character-format.js?v=50"]);
  assert.match(src[7],/^data\/character-data\.generated\.js\?v=[a-f0-9]{12}$/);
-  assert.deepEqual(src.slice(8),["src/seed-data.js?v=53","src/stage-presets.js?v=52","src/app-context-ui.js?v=48","src/app-character-card-ui.js?v=48","src/app-recipe.js?v=49","src/app-works-ui.js?v=51","src/app-experience.js?v=50","src/app.js?v=52"]);
+  assert.deepEqual(src.slice(8),["src/seed-data.js?v=54","src/stage-presets.js?v=52","src/app-context-ui.js?v=48","src/app-character-card-ui.js?v=48","src/app-recipe.js?v=50","src/app-works-ui.js?v=51","src/app-experience.js?v=50","src/app.js?v=53"]);
   for(const stylesheet of ["styles.css","mobile-ui.css"])assert.ok(index.includes(`href="assets/${stylesheet}?v=51"`));
  assert.equal(index.includes("お嬢様"),false);
  assert.equal(index.includes("data-mobile-category-mode"),false);
@@ -133,22 +133,24 @@ async function main(){
  const a=makeApp();
  // The bundled writing prompt asks for a title, while the concrete protagonist
  // profile lives only in the separate profile setting.
- const canonicalPrompt=fs.readFileSync(path.join(root,"prompts/dream-novel-0.1.4.1.md"),"utf8").replace(/\r\n/g,"\n").trimEnd();
+ const canonicalPrompt=fs.readFileSync(path.join(root,"prompts/dream-novel-0.2.0.md"),"utf8").replace(/\r\n/g,"\n").trimEnd();
  assert.equal(run(a,"DEFAULT_BASE_PROMPT"),canonicalPrompt);
- assert.ok(canonicalPrompt.startsWith("# 夢小説生成プロンプト Ver.0.1.4.1\n"));
+ assert.ok(canonicalPrompt.startsWith("# 夢小説生成プロンプト Ver.0.2.0\n"));
+ const previous0141=fs.readFileSync(path.join(root,"prompts/dream-novel-0.1.4.1.md"),"utf8").replace(/\r\n/g,"\n").trimEnd();
+ assert.equal(run(a,"PREVIOUS_BASE_PROMPT_0141"),previous0141);
  const previous0133=fs.readFileSync(path.join(root,"prompts/dream-novel-0.1.3.3.md"),"utf8").replace(/\r\n/g,"\n").trimEnd();
  assert.equal(run(a,"PREVIOUS_BASE_PROMPT_0133"),previous0133);
  const previous0132=fs.readFileSync(path.join(root,"prompts/dream-novel-0.1.3.2.md"),"utf8").replace(/\r\n/g,"\n").trimEnd();
  assert.equal(run(a,"PREVIOUS_BASE_PROMPT_0132"),previous0132);
- // Ver.0.1.4.1 splits the fixed prompt around the conditions: the placeholder
+ // Ver.0.2.0 splits the fixed prompt around the conditions: the placeholder
  // sits after the first half, and 最終確認・出力 close the assembled prompt.
  assert.ok(canonicalPrompt.includes("以下が今回の条件です。\n\n（ここに今回の条件が入ります）"));
- assert.ok(canonicalPrompt.indexOf("（ここに今回の条件が入ります）")<canonicalPrompt.indexOf("## 最終確認"));
- assert.ok(canonicalPrompt.indexOf("## 最終確認")<canonicalPrompt.indexOf("## 出力"));
- assert.ok(canonicalPrompt.endsWith("は表示しないでください。"));
- assert.ok(canonicalPrompt.includes("短編小説らしいタイトルを最初の一行に置いてください。"));
- assert.ok(canonicalPrompt.includes("## 身体・動作"));
- assert.ok(canonicalPrompt.includes("二人の向き、姿勢、左右の手"));
+ assert.ok(canonicalPrompt.indexOf("（ここに今回の条件が入ります）")<canonicalPrompt.indexOf("## 10. 最終確認と出力"));
+ assert.ok(canonicalPrompt.indexOf("### 最終確認（内部チェック）")<canonicalPrompt.indexOf("### 出力"));
+ assert.ok(canonicalPrompt.endsWith("は出力しないでください。"));
+ assert.ok(canonicalPrompt.includes("短編小説らしいタイトルを置いてください"));
+ assert.ok(canonicalPrompt.includes("## 8. 場面の把握と身体・動作"));
+ assert.ok(canonicalPrompt.includes("二人の向き・姿勢・左右の手"));
  assert.equal(run(a,"DEFAULT_BASE_PROMPT.includes('夢主は160cmです。')"),false);
  assert.equal(run(a,"DEFAULT_PROTAGONIST_PROFILE.includes('身長160cm')"),true);
  assert.equal(run(a,"DEFAULT_PROTAGONIST_PROFILE.includes('〜かしら？')"),true);
@@ -202,7 +204,7 @@ async function main(){
  migration.local.set("dreamGachaSettings",JSON.stringify({version:38,characters:[historicalSnapshot.character],characterId:"old-id",values:{relationship:"旧条件"},pools:{},basePrompt:historicalSnapshot.prompt,promptDraftSnapshot:historicalSnapshot,presets:[historicalPreset]}));
  run(migration,"init();save()");
  const migratedSettings=JSON.parse(migration.local.get("dreamGachaSettings"));
- assert.equal(migratedSettings.version,47);
+ assert.equal(migratedSettings.version,48);
  assert.equal(migratedSettings.basePrompt,canonicalPrompt);
  assert.deepStrictEqual(migratedSettings.promptDraftSnapshot,historicalSnapshot);
  assert.deepStrictEqual(migratedSettings.presets,[historicalPreset]);
@@ -235,7 +237,7 @@ async function main(){
  stages.local.set('dreamGachaSettings',JSON.stringify(stageRaw));
  run(stages,"init();save()");
  const stageSaved=JSON.parse(stages.local.get('dreamGachaSettings'));
- assert.equal(stageSaved.version,47);
+ assert.equal(stageSaved.version,48);
  assert.equal(stageSaved.promptSettings.entries.length,20);
  assert.equal(stageSaved.basePromptLabel,stageRaw.basePromptLabel);
  assert.deepStrictEqual(stageSaved.promptContextOverride,oldContext);
@@ -368,7 +370,7 @@ async function main(){
   assert.equal(run(frozen,"__frozenNovel.snapshot.relationship"),"generated R");
   assert.equal(run(frozen,"__frozenNovel.generationAi"),"");assert.equal(run(frozen,"__frozenNovel.generationModel"),"");
   assert.equal(run(frozen,"__frozenNovel.promptSnapshot"),run(frozen,"state.promptDraftSnapshot.prompt"));
-  assert.equal(run(frozen,"__frozenNovel.snapshot.promptRecord.revision.standardVersion"),"0.1.4.1");
+  assert.equal(run(frozen,"__frozenNovel.snapshot.promptRecord.revision.standardVersion"),"0.2.0");
   assert.equal(run(frozen,"state.promptVersions.length"),1);
   const savedRecord=JSON.stringify(run(frozen,"__frozenNovel.snapshot.promptRecord"));
   run(frozen,"state.basePrompt='custom fixed prompt';state.basePromptLabel='trial';rememberPromptRevision();save();");
