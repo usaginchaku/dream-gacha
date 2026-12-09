@@ -84,7 +84,7 @@ async function checkRecipeEditing() {
   await page.locator('#tab-gacha').click();
   await page.locator('#copyPrompt').click();
   assert.equal(await page.locator('#output').inputValue(), manuallyEdited, 'automatic copy cannot replace manual text');
-  assert.equal(await page.evaluate(() => window.qaRecipeCopied), undefined, 'blocked update does not copy an outdated prompt silently');
+  assert.equal(await page.evaluate(() => window.qaRecipeCopied), manuallyEdited, 'copyPrompt copies manual text as-is');
   await page.locator('#copyStoredPrompt').click();
   assert.equal(await page.evaluate(() => window.qaRecipeCopied), manuallyEdited, 'explicit stored copy preserves text');
   await prompt(); // The test dialog handler accepts the explicit replacement confirmation.

@@ -12,14 +12,13 @@
 <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png">
 <link rel="manifest" href="site.webmanifest">
 <script>try{const s=JSON.parse(localStorage.getItem("dreamGachaSettings")||"null"),m=s?.themeMode||"system";document.documentElement.dataset.theme=m==="system"?(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"):m}catch(e){}</script>
-<link rel="stylesheet" href="assets/styles.css?v=53">
-<link rel="stylesheet" href="assets/mobile-ui.css?v=53">
+<link rel="stylesheet" href="assets/styles.css?v=54">
+<link rel="stylesheet" href="assets/mobile-ui.css?v=54">
 </head>
 <body>
 <div class="wrap">
 <header id="pageTop">
   <a class="brand" href="#" data-go-screen="gacha" aria-label="夢シチュガチャ ホーム"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="8" cy="8" r="1"/><circle cx="16" cy="8" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="8" cy="16" r="1"/><circle cx="16" cy="16" r="1"/></svg><h1>夢シチュガチャ</h1></a>
-  <button type="button" class="header-help" data-go-screen="help" aria-label="使い方と設定">使い方</button>
 </header>
 <nav class="tabs" aria-label="ページ切り替え" role="tablist">
   <button class="tab-btn active" id="tab-gacha" data-screen="gacha" role="tab" aria-controls="screen-gacha" aria-selected="true" tabindex="0"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/></svg><span>ガチャ</span></button>
@@ -35,6 +34,7 @@
     <div class="panel-head"><h2>今回の組み合わせ</h2><span class="label" id="rollFeedback" role="status"></span></div>
     <div class="panel-body">
       <div class="simple-work-picker simple-only"><label for="simpleWorkSelect">作品で選ぶ</label><select id="simpleWorkSelect"><option value="">すべての作品</option></select></div>
+      <div class="simple-work-notice simple-only" id="simpleWorkNotice" hidden role="status"><p id="simpleWorkNoticeText"></p><div class="simple-work-notice-actions"><button type="button" class="small-btn" id="simpleWorkOpenManage" hidden>作品設定でお休み解除</button><button type="button" class="small-btn" id="simpleWorkUnlockAndRoll" hidden>固定を解除してこの作品から引く</button></div></div>
       <div id="gachaCharacterSlot"></div>
       <details class="filter-box filter-disclosure custom-only" id="gachaFilterDetails">
         <summary class="filter-title"><span><strong>抽選するキャラを絞る</strong><small id="filterSummaryMeta">条件を集計中</small></span><span class="count-badge" id="candidateCount">候補を集計中</span></summary>
@@ -50,7 +50,7 @@
           <p class="world-mode-note">選んだ世界観に合わないシチュ候補を、自動でガチャから外します。</p>
         </div>
         <div class="field shared-search">
-          <label for="gachaSearch">キャラ検索 <span class="label">（管理画面と共通）</span></label>
+          <label for="gachaSearch">キャラ検索</label>
           <input id="gachaSearch" type="text" placeholder="名前・作品・部・タグで検索">
         </div>
         <div class="filter-grid facet-grid">
@@ -142,6 +142,7 @@
       <div class="field custom-only" style="margin-top:14px"><label for="promptVariant">出力先AI <span class="label">（選ぶと、そのAI向けの短い指示をプロンプトの末尾に足します）</span></label><select id="promptVariant"><option value="generic">指定なし（標準）</option><option value="gemini">Gemini</option><option value="chatgpt">ChatGPT</option><option value="claude">Claude</option><option value="muse">Muse</option></select></div>
       <label class="lock-label custom-only" style="margin-top:10px"><input id="wrapCodeBlock" type="checkbox"> 出力をコードブロック（text）で囲むよう指示する</label>
       <div class="main-actions single custom-only"><button class="secondary" id="buildPrompt">プロンプトを生成</button></div>
+      <div class="manual-prompt-notice" id="manualPromptNotice" hidden role="status"><p id="manualPromptNoticeText"></p><div class="simple-work-notice-actions"><button type="button" class="small-btn" id="rebuildPrompt">現在の条件でプロンプトを作り直す</button></div></div>
       <div class="gacha-primary-actions"><button class="primary" id="rollAll"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/></svg><span>ガチャを回す</span></button><button class="secondary" id="copyPrompt">プロンプトをコピー</button></div>
       <div class="library-quick-actions">
         <button class="small-btn" id="saveCurrentPreset">条件を保存</button>
@@ -156,7 +157,7 @@
     <div class="panel-body">
       <textarea id="output" aria-label="完成プロンプト" spellcheck="false" placeholder="「プロンプトを生成」を押すとここに表示されます。"></textarea>
       <p id="promptFreshness" class="manager-note" role="status"></p>
-      <button type="button" class="small-btn" id="copyStoredPrompt" hidden>表示中の文をそのままコピー</button>
+      <div class="prompt-preview-actions"><button type="button" class="small-btn" id="copyStoredPrompt" hidden>表示中の文をそのままコピー</button><button type="button" class="small-btn" id="rebuildPromptInPreview" hidden>現在の条件でプロンプトを作り直す</button></div>
       <div class="copy-row"><span class="status" id="status" role="status"></span></div>
     </div>
     </details>
@@ -187,7 +188,7 @@
               <div class="field"><label for="contextTitle">管理名</label><input type="text" id="contextTitle" placeholder="例：ジョジョ5部の地名表記"></div>
               <div class="field"><label for="contextKind">種類</label><select id="contextKind"><option value="supplement">補足設定</option><option value="stage">舞台設定</option><option value="protagonist">夢主の差分</option></select></div>
             </div>
-            <label><input type="checkbox" id="contextEnabled" checked> この設定を有効にする（外すと保存したまま停止）</label>
+            <label class="lock-label"><input type="checkbox" id="contextEnabled" checked> この設定を有効にする（外すと保存したまま停止）</label>
             <div class="field" id="contextStageModeField" hidden><label for="contextStageMode">対応する世界観モード</label><select id="contextStageMode"><option value="modern">現代パロ</option><option value="canon">原作準拠</option><option value="school">学園パロ</option><option value="unrestricted">制限なし</option></select></div>
             <div class="field" id="contextActivationField"><label for="contextActivation">適用方法</label><select id="contextActivation"><option value="auto">条件に合う回に自動適用</option><option value="manual">条件に合う回で、自分が選んだときだけ</option></select></div>
             <div class="field" id="contextProtagonistModeField" hidden><label for="contextProtagonistMode">夢主設定への反映</label><select id="contextProtagonistMode"><option value="append">共通・作品別設定に追加</option><option value="replace">共通・作品別設定を置き換える</option></select></div>
@@ -291,7 +292,7 @@
       </div>
 
       <div class="manage-filters compact">
-        <input id="manageSearch" type="text" aria-label="登録キャラを検索（ガチャの抽選条件と共通）" placeholder="名前・作品で検索">
+        <input id="manageSearch" type="text" aria-label="登録キャラを検索" placeholder="名前・作品で検索">
         <select id="manageSort" aria-label="キャラの並び順">
           <option value="work">並び：作品・シリーズ順</option>
           <option value="name-asc">名前：あ→ん</option>
@@ -309,7 +310,7 @@
       </div>
 
       <details class="optional-filter height-filter-details" id="manageHeightDetails">
-        <summary class="height-filter-summary"><span>身長で絞り込む <span class="label">（ガチャと共通）</span></span><span class="height-range-value" id="manageHeightSummary">指定なし</span></summary>
+        <summary class="height-filter-summary"><span>身長で絞り込む</span><span class="height-range-value" id="manageHeightSummary">指定なし</span></summary>
         <div class="optional-filter-body height-filter-body">
           <div class="range-row"><span>最低身長</span><input id="manageHeightMin" type="range" min="153" max="202" step="1" value="100"><output id="manageHeightMinValue">下限なし (153cm〜)</output></div>
           <div class="range-row"><span>最高身長</span><input id="manageHeightMax" type="range" min="153" max="202" step="1" value="260"><output id="manageHeightMaxValue">上限なし (〜202cm)</output></div>
@@ -323,7 +324,7 @@
         <button type="button" class="status-filter-btn" data-manage-status="active">ガチャ対象</button>
         <button type="button" class="status-filter-btn" data-manage-status="archived">お休み中</button>
         <button type="button" class="favorite-toggle-btn" data-favorite-filter="">★ お気に入り</button>
-        <button type="button" class="small-btn" id="clearSharedManagerFilters">共通検索条件を解除</button>
+        <button type="button" class="small-btn" id="clearSharedManagerFilters">絞り込みを解除</button>
       </div>
       <details class="bulk-actions"><summary>まとめて操作 <span id="bulkSelectionSummary"></span></summary><div class="bulkbar">
         <label class="lock-label"><input class="select-all" id="selectAllVisible" type="checkbox"> 検索結果を全選択</label>
@@ -403,7 +404,7 @@
         <div class="field"><label for="charWork">作品</label><input id="charWork" type="text" list="workSuggestions" placeholder="例：ジョジョの奇妙な冒険"><datalist id="workSuggestions"></datalist></div>
         <div class="field"><label for="charSeries">部・シリーズ</label><input id="charSeries" type="text" list="seriesSuggestions" placeholder="例：4部"><datalist id="seriesSuggestions"></datalist></div>
         <div class="field"><label for="charHeight">身長</label><input id="charHeight" type="text" placeholder="例：178cm／175→180cm"></div>
-        <div class="field"><label>お気に入り</label><label class="lock-label" style="min-height:42px"><input id="charFavorite" type="checkbox"> ★ お気に入りにする</label></div>
+        <div class="field"><label>お気に入り</label><label class="lock-label"><input id="charFavorite" type="checkbox"> ★ お気に入りにする</label></div>
         <div class="field full"><label for="charTags">印象タグ <span class="label">（候補をクリックして選択）</span></label><input id="charTags" type="text" readonly placeholder="タグ未選択"><div class="tag-picker-compact" id="charTagPicker"></div></div>
         <div class="form-actions full"><button class="primary" id="saveCharacter">＋ キャラを追加</button></div>
       </div>
@@ -416,7 +417,7 @@
   <section class="help-hero">
     <div>
       <h2>はじめての使い方</h2>
-      <p>「簡単」で好きなキャラを選んで、シチュエーションを回すところから始められます。</p>
+      <p>「簡単モード」で好きなキャラや作品を選んで、シチュエーションを回すところから始められます。</p>
     </div>
     <button type="button" class="primary" data-go-screen="gacha">ガチャを開く</button>
   </section>
@@ -433,11 +434,11 @@
     <div class="panel-body help-steps">
       <article class="help-step">
         <span class="step-number">1</span>
-        <div><h3>好きなキャラを選ぶ</h3><p>「キャラを選ぶ」から名前や作品で探します。お休み中のキャラも検索で見つかり、選ぶとガチャに戻ります。選んだキャラは自動で固定されます。★を付けると次から見つけやすくなります。</p><button type="button" class="help-action" data-go-screen="gacha">ガチャを開く</button></div>
+        <div><h3>好きなキャラ・作品を選ぶ</h3><p>「作品で選ぶ」で作品を絞るか、「キャラを選ぶ」から好きなキャラを直接探せます。お休み中のキャラも検索で見つかり、選ぶとガチャに戻ります。選んだキャラは自動で固定されます。★を付けると次から見つけやすくなります。</p><button type="button" class="help-action" data-go-screen="gacha">ガチャを開く</button></div>
       </article>
       <article class="help-step">
         <span class="step-number">2</span>
-        <div><h3>シチュエーションを回す</h3><p>キャラを固定したまま「ガチャを回す」を押すと、キャラをそのままに条件だけを抽選します。キャラもおまかせにするなら、キャラの「固定」を外します。</p></div>
+        <div><h3>シチュエーションを回す</h3><p>キャラを固定したまま「ガチャを回す」を押すと、キャラをそのままに条件だけを抽選します。キャラもおまかせにするなら、「固定中（タップで解除）」または「このキャラを固定」を外します。</p></div>
       </article>
       <article class="help-step">
         <span class="step-number">3</span>
@@ -455,7 +456,7 @@
     <div class="panel-body help-detail-grid">
       <article class="help-detail-card">
         <div class="help-card-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/></svg></div><h3>ガチャ</h3>
-        <ul><li>キャラ・関係性・シチュ・雰囲気・追加条件を抽選します。</li><li>「簡単」は選んで回す操作に、「カスタマイズ」は条件ごとの固定・抽選・設定に使います。</li><li>「キャラを選ぶ」では、抽選の絞り込み条件にかかわらず、利用中のキャラから直接選べます。</li><li>世界観モードを選ぶと、原作・現代・学園に合わないシチュを自動で外します。</li><li>固定した項目は、次の一括ガチャでも変わりません。</li><li>作品・部／シリーズは複数選択できます。PCでは右クリック、スマホでは「除外」モードで候補から外せます。</li><li>候補キャラはクリックで複数選択、右クリックまたは「除外」で抽選対象から外せます。</li><li>「選ぶ・カテゴリ」では結果の直接選択やカテゴリ単位の絞り込みができます。</li><li>抽選候補の検索条件はキャラ管理と共通です。</li></ul>
+        <ul><li>キャラ・関係性・シチュ・雰囲気・追加条件を抽選します。</li><li>「簡単モード」は作品やキャラを選んで回す操作に、「カスタマイズ」は条件ごとの固定・抽選・設定に使います。</li><li>「キャラを選ぶ」では、抽選の絞り込み条件にかかわらず、利用中のキャラから直接選べます。</li><li>世界観モードを選ぶと、原作・現代・学園に合わないシチュを自動で外します。</li><li>固定した項目は、次の一括ガチャでも変わりません。</li><li>作品・部／シリーズは複数選択できます。PCでは右クリック、スマホでは「除外」モードで候補から外せます。</li><li>候補キャラはクリックで複数選択、右クリックまたは「除外」で抽選対象から外せます。</li><li>「選ぶ・カテゴリ」では結果の直接選択やカテゴリ単位の絞り込みができます。</li><li>ガチャの抽選条件とキャラ管理の検索条件は独立しているため、管理画面で検索してもガチャの候補は変わりません。</li></ul>
         <button type="button" class="help-action" data-go-screen="gacha"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/></svg>ガチャへ</button>
       </article>
       <article class="help-detail-card">
@@ -480,7 +481,7 @@
         <li><strong>作品名を入力</strong><span>正式な作品名を入力します。</span></li>
         <li><strong>依頼文をコピー</strong><span>男性キャラの調査条件・JSON形式・許可タグがまとめて入ります。</span></li>
         <li><strong>JSONで保存</strong><span>ChatGPTの回答を説明文なしの <code>.json</code> ファイルとして保存します。</span></li>
-        <li><strong>追加・更新で読み込む</strong><span>最初は既存キャラを残せる「追加・更新」がおすすめです。</span></li>
+        <li><strong>作品単位で置換して読み込む</strong><span>普段の追加・更新は、他作品やお気に入り状態を維持できる「作品単位で置換（おすすめ）」を使います。</span></li>
       </ol>
 
       <div class="prompt-maker">
@@ -532,8 +533,8 @@
         <h3>完全バックアップ</h3>
         <p class="io-note">キャラ・お休み状態・お気に入り・タグ・身長・シチュ候補・固定プロンプト・夢主設定・現在のガチャ条件・保存した小説を、ひとつのファイルにまとめます。</p>
         <div class="backup-actions">
-          <button type="button" class="secondary" id="exportFullBackup">バックアップを書き出す</button>
-          <button type="button" class="primary" id="importFullBackup">バックアップを復元</button>
+          <button type="button" class="primary" id="exportFullBackup">バックアップを書き出す</button>
+          <button type="button" class="secondary" id="importFullBackup">バックアップを復元</button>
         </div>
         <div class="backup-restore-status" id="backupRestoreStatus" role="status" aria-live="polite">復元すると、ブラウザ設定と夢小説の件数をここに表示します。</div>
         <input id="fullBackupFile" type="file" accept=".json,application/json" hidden="">
@@ -548,7 +549,7 @@
       <details><summary>お休みにしたキャラは消えますか？</summary><p>消えません。キャラ管理の「作品」でキャラをタップするか、一覧を「お休み中」で絞り込んで「ガチャに戻す」を押すとガチャに戻せます。</p></details>
       <details><summary>「カテゴリを選ぶ」と「除外」の違いは？</summary><p>カテゴリ名を選ぶと、その1カテゴリだけを候補にします。「除外」は指定したカテゴリを候補から外し、複数同時に設定できます。</p></details>
       <details><summary>候補キャラの選択と除外はどう使いますか？</summary><p>通常クリックしたキャラは複数まとめて抽選対象にできます。右クリック、またはキャラ横の「除外」を押すと、そのキャラを抽選対象から外せます。スマホでは「除外」ボタンを使ってください。</p></details>
-      <details><summary>ガチャ結果の「固定」とは？</summary><p>固定した項目は「固定以外を全部ガチャ」を押しても残ります。画面上の「固定を全解除」でまとめて戻せます。</p></details>
+      <details><summary>ガチャ結果の「固定」とは？</summary><p>固定した項目は「ガチャを回す」を押しても残ります。キャラは「固定中（タップで解除）」からその場で外せるほか、カスタマイズモードの「固定を全解除」でまとめて解除できます。</p></details>
       <details><summary>夢主設定はどこに入りますか？</summary><p>ガチャ画面下部の設定欄に入力します。「プロンプトを生成」したとき、固定プロンプトとは別の「夢主設定」として自動で入ります。</p></details>
       <details><summary>作品別の夢主設定はどう使われますか？</summary><p>選ばれたキャラの作品に対応する設定だけが、共通の夢主設定の後へ自動で入ります。作品ごとに立場・能力・生活拠点を変えられ、不要な作品では空欄にできます。</p></details>
       <details><summary>世界観モードを変えると何が変わりますか？</summary><p>原作準拠では電車・スマホ・コンビニなど現代専用のシチュを外します。現代パロと学園パロでは、それぞれの候補とどの世界でも使える候補を抽選します。「制限なし」はすべての候補を使います。</p></details>
@@ -631,12 +632,12 @@
 <script src="data/character-data.generated.js?v=526a2565f529"></script>
 <script src="src/seed-data.js?v=54"></script>
 <script src="src/stage-presets.js?v=52"></script>
-<script src="src/app-context-ui.js?v=48"></script>
+<script src="src/app-context-ui.js?v=49"></script>
 <script src="src/app-character-card-ui.js?v=48"></script>
-<script src="src/app-recipe.js?v=51"></script>
-<script src="src/app-works-ui.js?v=51"></script>
+<script src="src/app-recipe.js?v=52"></script>
+<script src="src/app-works-ui.js?v=52"></script>
 <script src="src/app-experience.js?v=51"></script>
-<script src="src/app.js?v=54"></script>
+<script src="src/app.js?v=55"></script>
 
 
 </body></html>

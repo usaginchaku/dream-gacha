@@ -29,12 +29,18 @@
   return !!output&&(!state.promptDraftSnapshot?.promptRecord||output!==state.promptDraftSnapshot.promptRecord.assembledPrompt);
  }
  function refresh(){
-  const label=$("#promptFreshness"),copyStored=$("#copyStoredPrompt");if(!label)return;
+  const label=$("#promptFreshness"),copyStored=$("#copyStoredPrompt"),rebuildPreview=$("#rebuildPromptInPreview"),manualNotice=$("#manualPromptNotice"),manualNoticeText=$("#manualPromptNoticeText");if(!label)return;
   let current=false;try{current=isCurrent()}catch(error){/* The context panel reports invalid selections. */}
-  const hasPrompt=!!$("#output").value;
-  label.textContent=!hasPrompt?"条件を保存してからでも、すぐにプロンプトを作れます。":current?"現在の条件を反映しています。":"条件・設定が変わったか、作成時の情報が未記録です。表示中の文はそのまま残しています。";
+  const hasPrompt=!!$("#output").value,manual=hasManualPrompt();
+  label.textContent=!hasPrompt?"条件を保存してからでも、すぐにプロンプトを作れます。":manual?(current?"手編集したプロンプトを保持中です（この手編集文がそのままコピーされます）。":"手編集したプロンプトを保持中です（現在の条件は未反映・手編集文をそのまま残しています）。"):current?"現在の条件を反映しています。":"条件・設定が変わったか、作成時の情報が未記録です。表示中の文はそのまま残しています。";
   label.dataset.state=!hasPrompt?"empty":current?"current":"stale";
   if(copyStored)copyStored.hidden=!hasPrompt||current;
+  if(rebuildPreview)rebuildPreview.hidden=!hasPrompt||(current&&!manual);
+  if(manualNotice){
+   manualNotice.hidden=!manual;
+   manualNotice.dataset.state=current?"current":"stale";
+   if(manualNoticeText)manualNoticeText.textContent=current?"手編集したプロンプトを保持中です。「プロンプトをコピー」はこの手編集文をコピーします。":"手編集したプロンプトを保持中です（現在の組み合わせは未反映）。「プロンプトをコピー」は手編集文をそのままコピーします。";
+  }
   root.DreamGachaExperience?.refresh();
  }
  function capture(){
@@ -78,7 +84,8 @@
   panel.hidden=counts.size===0;
   list.innerHTML=[...counts].map(([id,count])=>`<button type="button" class="small-btn" data-character-card="${esc(id)}">${esc(id)}（${count}項目）</button>`).join("");
  }
- function build(explicit=true){
+ function build(explicit=true,options={}){
+  const revealPrompt=options.revealPrompt??explicit;
   if(hasManualPrompt()){
    if(!explicit){refresh();showToast("手編集した文を残しました。「プロンプトをコピー」でそのままコピーできます");return false;}
    if(!confirm("完成欄の手編集を新しいプロンプトで置き換えますか？残す場合はキャンセルして文をコピーしてください。"))return false;
@@ -102,7 +109,8 @@
   state.promptDraftSnapshot={...conditions,wrapCodeBlock:currentWrapCodeBlock(),prompt,promptRecord};$("#output").value=prompt;
   try{save()}catch(error){state.promptDraftSnapshot=previous;$("#output").value=previousOutput;refresh();return false;}
   renderPromptVersionEditor();render();
-  if(explicit){if(root.DreamGachaExperience)root.DreamGachaExperience.showPrompt();else $("#output").scrollIntoView({behavior:"smooth",block:"center"});}
+  if(options.toast)showToast("現在の条件でプロンプトを作り直しました");
+  if(revealPrompt){if(root.DreamGachaExperience)root.DreamGachaExperience.showPrompt();else $("#output").scrollIntoView({behavior:"smooth",block:"center"});}
   return true;
  }
  async function copyStored(){
@@ -139,6 +147,8 @@
   });
   $("#updateCurrentPreset").addEventListener("click",()=>savePreset(true));
   $("#copyStoredPrompt").addEventListener("click",copyStored);
+  const rebuildBtn=$("#rebuildPrompt");if(rebuildBtn)rebuildBtn.addEventListener("click",()=>build(true,{revealPrompt:false,toast:true}));
+  const rebuildPreviewBtn=$("#rebuildPromptInPreview");if(rebuildPreviewBtn)rebuildPreviewBtn.addEventListener("click",()=>build(true,{revealPrompt:true,toast:true}));
   document.addEventListener("input",e=>{if(["freeExtra","basePrompt","protagonistProfile","workProtagonistProfile"].includes(e.target.id))refresh();});
   document.addEventListener("click",e=>{
    const note=e.target.closest("[data-character-card]");
@@ -148,5 +158,5 @@
   });
   render();
  }
- root.DreamGachaRecipe={profiles,read,isCurrent,manualSnapshot,refresh,capture,render,renderOrphanNotes,savePreset,build,copy,init};
+ root.DreamGachaRecipe={profiles,read,isCurrent,hasManualPrompt,manualSnapshot,refresh,capture,render,renderOrphanNotes,savePreset,build,copy,init};
 })(typeof globalThis!=="undefined"?globalThis:this);

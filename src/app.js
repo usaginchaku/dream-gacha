@@ -5,6 +5,8 @@ const state={
  basePrompt:DEFAULT_BASE_PROMPT, basePromptLabel:"",basePromptReference:null,promptVersions:[], deletedSeedIds:new Set(), selectedIds:new Set(), editingCharacterId:null, inlineEditingId:null,
  filters:{search:"",workIncluded:new Set(),workExcluded:new Set(),seriesIncluded:new Set(),seriesExcluded:new Set(),tags:new Set(),tagMode:"all",favorite:"all",minHeight:null,maxHeight:null,characterIncluded:new Set(),characterExcluded:new Set()},
  filterEditMode:{work:"include",series:"include"},
+ manageFilters:{search:"",workIncluded:new Set(),workExcluded:new Set(),seriesIncluded:new Set(),seriesExcluded:new Set(),favorite:"all",minHeight:null,maxHeight:null},
+ manageFilterEditMode:{work:"include",series:"include"},
  manage:{status:"all",sort:"work"},
  categoryInclude:{character:null,relationship:null,situation:null,mood:null,extra:null},
  categoryExcluded:{character:new Set(),relationship:new Set(),situation:new Set(),mood:new Set(),extra:new Set()},
@@ -54,17 +56,19 @@ function repairLegacyFavorites(){
 
 
 const HEIGHT_SLIDER_FALLBACK_MIN=100,HEIGHT_SLIDER_FALLBACK_MAX=260;
-function getRegisteredActiveHeights(){
+function filterStateFor(scope="gacha"){return scope==="manage"?state.manageFilters:state.filters}
+function filterEditModeFor(scope="gacha"){return scope==="manage"?state.manageFilterEditMode:state.filterEditMode}
+function getRegisteredActiveHeights(scope="gacha"){
  return state.characters
-   .filter(c=>!c.archived&&Number.isFinite(c.heightCm))
+   .filter(c=>(scope==="manage"||!c.archived)&&Number.isFinite(c.heightCm))
    .map(c=>c.heightCm);
 }
-function getHeightSliderMin(){
- const heights=getRegisteredActiveHeights();
+function getHeightSliderMin(scope="gacha"){
+ const heights=getRegisteredActiveHeights(scope);
  return heights.length?Math.floor(Math.min(...heights)):HEIGHT_SLIDER_FALLBACK_MIN;
 }
-function getHeightSliderMax(){
- const heights=getRegisteredActiveHeights();
+function getHeightSliderMax(scope="gacha"){
+ const heights=getRegisteredActiveHeights(scope);
  return heights.length?Math.ceil(Math.max(...heights)):HEIGHT_SLIDER_FALLBACK_MAX;
 }
 function normalizeSeries(work,series){
@@ -138,8 +142,8 @@ function cleanupCharacterData(list,noteEntries=state.promptSettings?.entries||[]
  }
  return out;
 }
-function matchesSharedFilters(c){
- const f=state.filters,q=String(f.search||"").trim().toLowerCase();
+function matchesCharacterFilters(c,f=state.filters){
+ const q=String(f.search||"").trim().toLowerCase();
  const workIncluded=f.workIncluded||new Set(),workExcluded=f.workExcluded||new Set(),seriesIncluded=f.seriesIncluded||new Set(),seriesExcluded=f.seriesExcluded||new Set();
  if(q&&!([c.name,c.work,c.series,c.heightText,...(c.tags||[])].join(" ").toLowerCase().includes(q)))return false;
  if(workIncluded.size&&!workIncluded.has(c.work))return false;
@@ -155,20 +159,23 @@ function matchesSharedFilters(c){
  }
  return true;
 }
-function toggleFavoriteFilter(){
- state.filters.favorite=state.filters.favorite==="favorite"?"all":"favorite";
- renderGachaFilters();renderManager();
+function matchesSharedFilters(c){return matchesCharacterFilters(c,state.filters)}
+function matchesManagerFilters(c){return matchesCharacterFilters(c,state.manageFilters)}
+function toggleFavoriteFilter(scope="gacha"){
+ const f=filterStateFor(scope);
+ f.favorite=f.favorite==="favorite"?"all":"favorite";
+ if(scope==="manage")renderManager();else renderGachaFilters();
 }
-function setHeightFilterFromSlider(which,value){
- const n=Number(value),dynamicMin=getHeightSliderMin(),dynamicMax=getHeightSliderMax();
- if(which==="min")state.filters.minHeight=n<=dynamicMin?null:n;
- else state.filters.maxHeight=n>=dynamicMax?null:n;
- if(state.filters.minHeight!==null&&state.filters.maxHeight!==null&&state.filters.minHeight>state.filters.maxHeight){
-  if(which==="min")state.filters.maxHeight=state.filters.minHeight;else state.filters.minHeight=state.filters.maxHeight;
+function setHeightFilterFromSlider(which,value,scope="gacha"){
+ const f=filterStateFor(scope),n=Number(value),dynamicMin=getHeightSliderMin(scope),dynamicMax=getHeightSliderMax(scope);
+ if(which==="min")f.minHeight=n<=dynamicMin?null:n;
+ else f.maxHeight=n>=dynamicMax?null:n;
+ if(f.minHeight!==null&&f.maxHeight!==null&&f.minHeight>f.maxHeight){
+  if(which==="min")f.maxHeight=f.minHeight;else f.minHeight=f.maxHeight;
  }
 }
-function heightFilterText(){
- const a=state.filters.minHeight,b=state.filters.maxHeight;
+function heightFilterText(scope="gacha"){
+ const f=filterStateFor(scope),a=f.minHeight,b=f.maxHeight;
  if(a===null&&b===null)return "指定なし";
  if(a!==null&&b===null)return `${a}cm以上`;
  if(a===null&&b!==null)return `${b}cm以下`;
@@ -200,6 +207,7 @@ function applySettingsState(saved,overrides={}){
  state.deletedSeedIds=new Set(source.deletedSeedIds||[]);state.characterId=state.characters.some(c=>c.id===source.characterId&&!c.archived)?source.characterId:null;
  state.values={...(source.values||{})};state.locks={character:false,relationship:false,situation:false,mood:false,extra:false,...(source.locks||{})};
  const f=source.filters||{};state.filters={search:String(f.search||""),workIncluded:new Set(f.workIncluded||[]),workExcluded:new Set(f.workExcluded||[]),seriesIncluded:new Set(f.seriesIncluded||[]),seriesExcluded:new Set(f.seriesExcluded||[]),tags:new Set(canonicalizeTags(f.tags||[])),tagMode:f.tagMode==="any"?"any":"all",favorite:["favorite","normal"].includes(f.favorite)?f.favorite:"all",minHeight:Number.isFinite(f.minHeight)?f.minHeight:null,maxHeight:Number.isFinite(f.maxHeight)?f.maxHeight:null,characterIncluded:new Set(f.characterIncluded||[]),characterExcluded:new Set(f.characterExcluded||[])};
+ state.manageFilters={search:"",workIncluded:new Set(),workExcluded:new Set(),seriesIncluded:new Set(),seriesExcluded:new Set(),favorite:"all",minHeight:null,maxHeight:null};
  state.manage={status:["active","archived"].includes(source.manage?.status)?source.manage.status:"all",sort:String(source.manage?.sort||"work")};
  state.categoryInclude={character:null,relationship:null,situation:null,mood:null,extra:null,...(source.categoryInclude||{})};
   state.categoryExcluded=Object.fromEntries(DreamGachaData.CARD_KEYS.map(k=>[k,new Set(source.categoryExcluded?.[k]||[])]));
@@ -621,6 +629,14 @@ function switchScreen(name){
  const screen=document.querySelector(`#screen-${name}`);if(!screen)return;
  document.querySelectorAll(".screen").forEach(el=>el.hidden=el!==screen);
  document.querySelectorAll(".tab-btn").forEach(b=>{const active=b.dataset.screen===name;b.classList.toggle("active",active);b.setAttribute("aria-selected",String(active));b.tabIndex=active?0:-1});
+ if(name==="gacha"){
+  if(!currentCharacter()&&!state.locks.character&&filteredCharacters().length){
+   rollCharacter(false);
+   if(!!$("#output").value&&!DreamGachaRecipe.hasManualPrompt())buildPrompt(false);
+   save();
+  }
+  renderGachaFilters();
+ }
  if(name==="manager") renderManager();
  if(name==="library") renderLibrary();
  $("#managerQuickNav").hidden=true;
@@ -803,7 +819,7 @@ function renderResultCards(){
  container.addEventListener("change",e=>{const i=e.target.closest("[data-lock]");if(!i)return;state.locks[i.dataset.lock]=i.checked;updateLock(i.dataset.lock);save()});
  }
 }
-function updateLock(k){document.querySelector(`.result-card[data-key="${k}"]`)?.classList.toggle("locked",!!state.locks[k]);updateResultBulkActions();globalThis.DreamGachaExperience?.refresh()}
+function updateLock(k){document.querySelector(`.result-card[data-key="${k}"]`)?.classList.toggle("locked",!!state.locks[k]);updateResultBulkActions();if(k==="character")renderSimpleWorkNotice();globalThis.DreamGachaExperience?.refresh()}
 function unlockResult(key){
  if(!state.locks[key])return;
  state.locks[key]=false;
@@ -833,55 +849,60 @@ function filteredCharacters(){
  return candidateCharactersForChoice().filter(c=>!rules.excluded.has(c.id)&&(!rules.included.size||rules.included.has(c.id)));
 }
 function tagCountBaseCharacters(){return activeCharacters().filter(matchesSharedFilters)}
-function facetSummary(kind){
- const included=state.filters[`${kind}Included`].size,excluded=state.filters[`${kind}Excluded`].size,parts=[];
+function facetSummary(kind,scope="gacha"){
+ const f=filterStateFor(scope),included=f[`${kind}Included`].size,excluded=f[`${kind}Excluded`].size,parts=[];
  if(included)parts.push(`${included}件選択`);if(excluded)parts.push(`${excluded}件除外`);return parts.join("・")||"すべて";
 }
-function renderFacet(kind,values){
- const included=state.filters[`${kind}Included`],excluded=state.filters[`${kind}Excluded`],available=new Set(values);
- state.filters[`${kind}Included`]=new Set([...included].filter(value=>available.has(value)));
- state.filters[`${kind}Excluded`]=new Set([...excluded].filter(value=>available.has(value)));
- const nextIncluded=state.filters[`${kind}Included`],nextExcluded=state.filters[`${kind}Excluded`];
+function renderFacet(kind,values,scope="gacha"){
+ const f=filterStateFor(scope),editMode=filterEditModeFor(scope),prefix=scope==="manage"?"manage":"gacha",screenSel=scope==="manage"?"#screen-manager":"#screen-gacha";
+ const included=f[`${kind}Included`],excluded=f[`${kind}Excluded`],available=new Set(values);
+ f[`${kind}Included`]=new Set([...included].filter(value=>available.has(value)));
+ f[`${kind}Excluded`]=new Set([...excluded].filter(value=>available.has(value)));
+ const nextIncluded=f[`${kind}Included`],nextExcluded=f[`${kind}Excluded`];
  const html=values.map(value=>`<button type="button" class="facet-chip${nextIncluded.has(value)?" included":""}${nextExcluded.has(value)?" excluded":""}" data-facet-kind="${kind}" data-facet-value="${esc(value)}" aria-pressed="${nextIncluded.has(value)||nextExcluded.has(value)}"><span>${nextIncluded.has(value)?"✓ ":nextExcluded.has(value)?"× ":""}${esc(value)}</span></button>`).join("");
- for(const prefix of ["gacha","manage"]){const chips=$("#"+prefix+(kind==="work"?"Work":"Series")+"Chips"),summary=$("#"+prefix+(kind==="work"?"Work":"Series")+"Summary");if(chips)chips.innerHTML=html;if(summary)summary.textContent=facetSummary(kind)}
- document.querySelectorAll(`[data-facet-mode-for="${kind}"] [data-facet-mode]`).forEach(button=>button.classList.toggle("active",button.dataset.facetMode===state.filterEditMode[kind]));
+ const chips=$("#"+prefix+(kind==="work"?"Work":"Series")+"Chips"),summary=$("#"+prefix+(kind==="work"?"Work":"Series")+"Summary");
+ if(chips)chips.innerHTML=html;if(summary)summary.textContent=facetSummary(kind,scope);
+ document.querySelectorAll(`${screenSel} [data-facet-mode-for="${kind}"] [data-facet-mode]`).forEach(button=>button.classList.toggle("active",button.dataset.facetMode===editMode[kind]));
 }
-function toggleFacet(kind,value,forcedMode){
+function toggleFacet(kind,value,forcedMode,scope="gacha"){
  if(!["work","series"].includes(kind))return;
- const mode=forcedMode||state.filterEditMode[kind],included=state.filters[`${kind}Included`],excluded=state.filters[`${kind}Excluded`];
+ const f=filterStateFor(scope),editMode=filterEditModeFor(scope);
+ const mode=forcedMode||editMode[kind],included=f[`${kind}Included`],excluded=f[`${kind}Excluded`];
  if(mode==="exclude"){excluded.has(value)?excluded.delete(value):excluded.add(value);included.delete(value)}
  else{included.has(value)?included.delete(value):included.add(value);excluded.delete(value)}
- renderGachaFilters();renderManager();save();
+ if(scope==="manage")renderManager();else{renderGachaFilters();save();}
+}
+function renderFilterControlsForScope(scope="gacha"){
+ const f=filterStateFor(scope),prefix=scope==="manage"?"manage":"gacha",screenSel=scope==="manage"?"#screen-manager":"#screen-gacha";
+ const all=state.characters,works=unique(all.map(c=>c.work)),series=unique(all.map(c=>c.series));
+ renderFacet("work",works,scope);renderFacet("series",series,scope);
+
+ document.querySelectorAll(`${screenSel} [data-favorite-filter]`).forEach(b=>b.classList.toggle("active",f.favorite==="favorite"));
+ const searchEl=$("#"+prefix+"Search");if(searchEl&&searchEl.value!==f.search)searchEl.value=f.search;
+
+ const dynamicMin=getHeightSliderMin(scope),dynamicMax=getHeightSliderMax(scope);
+ // お休み・ガチャに戻す・インポート等で実データ範囲が変わったら、端の条件を自動で「指定なし」に戻す
+ if(f.minHeight!==null&&f.minHeight<=dynamicMin)f.minHeight=null;
+ if(f.maxHeight!==null&&f.maxHeight>=dynamicMax)f.maxHeight=null;
+ // 範囲外になった古い値も現在の実データ範囲へ丸める
+ if(f.minHeight!==null&&f.minHeight>dynamicMax)f.minHeight=dynamicMax;
+ if(f.maxHeight!==null&&f.maxHeight<dynamicMin)f.maxHeight=dynamicMin;
+
+ const minV=f.minHeight??dynamicMin,maxV=f.maxHeight??dynamicMax;
+ const mn=$("#"+prefix+"HeightMin"),mx=$("#"+prefix+"HeightMax");
+ if(mn){mn.min=dynamicMin;mn.max=dynamicMax;mn.value=minV}
+ if(mx){mx.min=dynamicMin;mx.max=dynamicMax;mx.value=maxV}
+ const mno=$("#"+prefix+"HeightMinValue"),mxo=$("#"+prefix+"HeightMaxValue"),sum=$("#"+prefix+"HeightSummary");
+ if(mno)mno.value=f.minHeight===null?`下限なし (${dynamicMin}cm〜)`: `${f.minHeight}cm`;
+ if(mxo)mxo.value=f.maxHeight===null?`上限なし (〜${dynamicMax}cm)`: `${f.maxHeight}cm`;
+ if(sum)sum.textContent=heightFilterText(scope);
 }
 function renderSharedFilterControls(){
- const all=state.characters,works=unique(all.map(c=>c.work)),series=unique(all.map(c=>c.series));
- renderFacet("work",works);renderFacet("series",series);
-
- document.querySelectorAll("[data-favorite-filter]").forEach(b=>b.classList.toggle("active",state.filters.favorite==="favorite"));
- for(const id of ["gachaSearch","manageSearch"]){const e=$("#"+id);if(e&&e.value!==state.filters.search)e.value=state.filters.search}
-
- const dynamicMin=getHeightSliderMin(),dynamicMax=getHeightSliderMax();
- // お休み・ガチャに戻す・インポート等で実データ範囲が変わったら、端の条件を自動で「指定なし」に戻す
- if(state.filters.minHeight!==null&&state.filters.minHeight<=dynamicMin)state.filters.minHeight=null;
- if(state.filters.maxHeight!==null&&state.filters.maxHeight>=dynamicMax)state.filters.maxHeight=null;
- // 範囲外になった古い値も現在の実データ範囲へ丸める
- if(state.filters.minHeight!==null&&state.filters.minHeight>dynamicMax)state.filters.minHeight=dynamicMax;
- if(state.filters.maxHeight!==null&&state.filters.maxHeight<dynamicMin)state.filters.maxHeight=dynamicMin;
-
- const minV=state.filters.minHeight??dynamicMin,maxV=state.filters.maxHeight??dynamicMax;
- for(const prefix of ["gacha","manage"]){
-  const mn=$("#"+prefix+"HeightMin"),mx=$("#"+prefix+"HeightMax");
-  if(mn){mn.min=dynamicMin;mn.max=dynamicMax;mn.value=minV}
-  if(mx){mx.min=dynamicMin;mx.max=dynamicMax;mx.value=maxV}
-  const mno=$("#"+prefix+"HeightMinValue"),mxo=$("#"+prefix+"HeightMaxValue"),sum=$("#"+prefix+"HeightSummary");
-  if(mno)mno.value=state.filters.minHeight===null?`下限なし (${dynamicMin}cm〜)`: `${state.filters.minHeight}cm`;
-  if(mxo)mxo.value=state.filters.maxHeight===null?`上限なし (〜${dynamicMax}cm)`: `${state.filters.maxHeight}cm`;
-  if(sum)sum.textContent=heightFilterText();
- }
+ renderFilterControlsForScope("gacha");renderFilterControlsForScope("manage");
 }
 
 function renderGachaFilters(){
- renderSharedFilterControls();$("#tagMode").value=state.filters.tagMode;
+ renderFilterControlsForScope("gacha");$("#tagMode").value=state.filters.tagMode;
  const tagBase=tagCountBaseCharacters(),counts=new Map();
  for(const c of tagBase)for(const t of c.tags)counts.set(t,(counts.get(t)||0)+1);
 
@@ -903,22 +924,70 @@ function renderGachaFilters(){
  if(tagSummary)tagSummary.textContent=selectedTagCount?`＋ 印象タグでさらに絞り込む（${selectedTagCount}個選択中）`:"＋ 印象タグでさらに絞り込む（任意）";
  renderPicker();renderCandidatePreview();renderSuggestions();updateCategoryStatus("character");syncSimpleWorkSelect();
 }
+function workCountsMap(){
+ const map=new Map();
+ for(const c of state.characters){
+  const w=c.work;if(!w)continue;
+  const entry=map.get(w)||{active:0,total:0};
+  entry.total++;if(!c.archived)entry.active++;
+  map.set(w,entry);
+ }
+ return map;
+}
+function simpleSelectedWork(){
+ const works=unique(state.characters.map(c=>c.work));
+ const included=[...state.filters.workIncluded].filter(work=>works.includes(work));
+ return included.length===1?included[0]:"";
+}
+function renderSimpleWorkNotice(work=simpleSelectedWork(),info=workCountsMap().get(work)){
+ const box=$("#simpleWorkNotice"),text=$("#simpleWorkNoticeText"),openManage=$("#simpleWorkOpenManage"),unlockBtn=$("#simpleWorkUnlockAndRoll");
+ if(!box||!text||!openManage||!unlockBtn)return;
+ const zeroActive=!!work&&!!info&&info.total>0&&info.active===0;
+ const current=currentCharacter(),lockedMismatch=!!work&&!!state.locks.character&&!!current&&current.work!==work;
+ if(!zeroActive&&!lockedMismatch){
+  box.hidden=true;openManage.hidden=true;unlockBtn.hidden=true;text.textContent="";return;
+ }
+ box.hidden=false;
+ openManage.hidden=!zeroActive;
+ unlockBtn.hidden=zeroActive||!lockedMismatch;
+ if(zeroActive){
+  text.textContent=lockedMismatch
+   ?`「${work}」の登録キャラ（${info.total}人）は全員お休み中です（現在は固定中の「${current.name}」を表示しています）。`
+   :`「${work}」の登録キャラ（${info.total}人）は全員お休み中です。作品設定からガチャに出すキャラを選べます。`;
+ }else{
+  text.textContent=`固定中の「${current.name}（${current.work||"作品未設定"}）」を表示しています。「${work}」から抽選するには固定を解除してください。`;
+ }
+}
 // Simple mode gets a single work entry point. It writes to the same
 // filters.workIncluded set the custom facet chips use, so the draw path
 // (matchesSharedFilters -> filteredCharacters) needs no new mechanism.
 function syncSimpleWorkSelect(){
  const select=$("#simpleWorkSelect");if(!select)return;
- const works=unique(state.characters.map(c=>c.work));
- const included=[...state.filters.workIncluded].filter(work=>works.includes(work));
- const current=included.length===1?included[0]:"";
- const options='<option value="">すべての作品</option>'+works.map(work=>`<option value="${esc(work)}">${esc(work)}</option>`).join("");
+ const works=unique(state.characters.map(c=>c.work)),counts=workCountsMap();
+ const totalAll=state.characters.length,totalActive=activeCharacters().length;
+ const current=simpleSelectedWork();
+ const options=`<option value="">すべての作品（${totalActive}/${totalAll}人）</option>`+works.map(work=>{
+  const info=counts.get(work)||{active:0,total:0};
+  return `<option value="${esc(work)}">${esc(work)}（${info.active}/${info.total}人）</option>`;
+ }).join("");
  if(select.innerHTML!==options)select.innerHTML=options;
  if(select.value!==current)select.value=current;
+ renderSimpleWorkNotice(current,counts.get(current));
 }
 function setSimpleWorkFilter(work){
  state.filters.workIncluded=work?new Set([work]):new Set();
  if(work)state.filters.workExcluded.delete(work);
- renderGachaFilters();renderManager();save();
+ if(!state.locks.character){
+  const candidates=filteredCharacters(),current=currentCharacter();
+  if(work&&!candidates.length){
+   if(current&&current.work!==work){state.characterId=null;updateCard("character");}
+  }else if(candidates.length&&(!current||(work&&current.work!==work))){
+   state.characterId=randomItem(candidates.map(c=>c.id),state.characterId);
+   updateCard("character");
+   if(!!$("#output").value&&!DreamGachaRecipe.hasManualPrompt())buildPrompt(false);
+  }
+ }
+ renderGachaFilters();save();
 }
 function renderPicker(){
  const candidates=filteredCharacters(),works=new Set(candidates.map(c=>c.work)),mode=WORLD_MODES[state.worldMode]||WORLD_MODES[DEFAULT_WORLD_MODE];
@@ -992,9 +1061,10 @@ function updateCard(k){
  DreamGachaContextUI.renderPreview();
  const el=document.querySelector(`[data-value="${k}"]`);if(!el)return;
  if(k==="character"){
-   const c=currentCharacter();if(!c){el.textContent="—";updateCurrentFavoriteButton();return}
+   const c=currentCharacter();
+   if(!c){el.textContent="—";updateCurrentFavoriteButton();renderSimpleWorkNotice();return}
    el.innerHTML=`<span>${c.favorite?`<span class="favorite-mark">★</span>`:""}${esc(c.name)}</span><span class="char-meta">${esc([c.work,c.series].filter(Boolean).join(" / "))}</span><span class="char-meta">身長：${esc(c.heightText||"不明")}</span>`;
-   updateCurrentFavoriteButton();renderWorkProfileEditor(c.work);
+   updateCurrentFavoriteButton();renderWorkProfileEditor(c.work);renderSimpleWorkNotice();
  }else el.textContent=state.values[k]||"—";
 }
 function updateCurrentFavoriteButton(){
@@ -1051,7 +1121,19 @@ function rollAll(){
  syncScenario();
  // A failed draw must not quietly reuse the previous character or partially change conditions.
  const emptyKey=Object.keys(META).find(key=>!state.locks[key]&&!(key==="character"?filteredCharacters():worldEligiblePool(key).filter(value=>categoryPass(key,value))).length);
- if(emptyKey){const message=`${META[emptyKey].label}の候補が0件です。絞り込みを見直してください`;showToast(message);if($("#rollFeedback"))$("#rollFeedback").textContent=message;globalThis.DreamGachaExperience?.showCustom(emptyKey==="character"?"gachaFilterDetails":"resultGrid");return false;}
+ if(emptyKey){
+  if(emptyKey==="character"){
+   const simpleWork=simpleSelectedWork(),info=simpleWork?workCountsMap().get(simpleWork):null;
+   if(simpleWork&&info&&info.total>0&&info.active===0&&(!globalThis.DreamGachaExperience||globalThis.DreamGachaExperience.mode()==="simple")){
+    const message=`「${simpleWork}」は全員お休み中です。「作品設定でお休み解除」からガチャに出すキャラを選べます`;
+    renderSimpleWorkNotice(simpleWork,info);
+    showToast(message);if($("#rollFeedback"))$("#rollFeedback").textContent=message;
+    $("#simpleWorkOpenManage")?.focus?.();
+    return false;
+   }
+  }
+  const message=`${META[emptyKey].label}の候補が0件です。絞り込みを見直してください`;showToast(message);if($("#rollFeedback"))$("#rollFeedback").textContent=message;globalThis.DreamGachaExperience?.showCustom(emptyKey==="character"?"gachaFilterDetails":"resultGrid");return false;
+ }
  if(Object.keys(META).every(key=>state.locks[key])){showToast("すべて固定中です。引き直す項目の固定を解除してください");return false;}
  // A locked character outside the current filters is kept by design, but never silently:
  // the user must be able to tell that the draw ignored their filters for this slot.
@@ -1059,11 +1141,17 @@ function rollAll(){
  const lockWarning=lockedCharacter&&!filteredCharacters().some(c=>c.id===lockedCharacter.id)?`固定中の「${lockedCharacter.name}」は現在の絞り込み条件に合わないため、条件の対象外としてそのまま残します`:null;
  state.conditionEditMode=false;
  for(const key of Object.keys(META))rollOne(key,false);
- DreamGachaRecipe.render();const built=buildPrompt(false);
- if(built&&$("#rollFeedback"))$("#rollFeedback").textContent=lockWarning||"組み合わせを更新しました";
- if(built&&lockWarning)showToast(lockWarning);
- if(built)revealResults(Object.keys(META).filter(key=>!state.locks[key]));
- return built;
+ DreamGachaRecipe.render();
+ const manualPreserved=DreamGachaRecipe.hasManualPrompt();
+ const built=buildPrompt(false);
+ if(built||manualPreserved){
+  if(manualPreserved)save();
+  if($("#rollFeedback"))$("#rollFeedback").textContent=lockWarning||(manualPreserved?"組み合わせを更新しました（手編集プロンプトを保持中）":"組み合わせを更新しました");
+  if(lockWarning)showToast(lockWarning);
+  revealResults(Object.keys(META).filter(key=>!state.locks[key]));
+  return true;
+ }
+ return false;
 }
 // 引いた項目だけをふわっと表示し直す。動きを減らす設定ではCSS側で止める。
 function revealResults(keys){
@@ -1125,13 +1213,13 @@ function compareManagerCharacters(a,b){
 }
 function managerFiltered(){
  return state.characters.filter(c=>{
-  if(!matchesSharedFilters(c))return false;
+  if(!matchesManagerFilters(c))return false;
   if(state.manage.status==="active"&&c.archived)return false;
   if(state.manage.status==="archived"&&!c.archived)return false;
   return true;
  }).sort(compareManagerCharacters);
 }function renderManagerFilters(){
- renderSharedFilterControls();
+ renderFilterControlsForScope("manage");
  $("#manageSort").value=state.manage.sort;
  document.querySelectorAll("[data-manage-status]").forEach(b=>b.classList.toggle("active",b.dataset.manageStatus===state.manage.status));
 }function renderStats(){
@@ -1208,15 +1296,15 @@ function renderManager(){
  globalThis.DreamGachaWorksUI?.render();
  renderFavoriteRepair();
  renderManagerFilters();renderStats();renderSuggestions();
- const arr=managerFiltered(), table=$("#characterTable");
- const signature=JSON.stringify([state.filters.search,state.filters.favorite,state.filters.minHeight,state.filters.maxHeight,state.manage.status,state.manage.sort,...["workIncluded","workExcluded","seriesIncluded","seriesExcluded"].map(key=>[...state.filters[key]])]);
+ const arr=managerFiltered(), table=$("#characterTable"),mf=state.manageFilters;
+ const signature=JSON.stringify([mf.search,mf.favorite,mf.minHeight,mf.maxHeight,state.manage.status,state.manage.sort,...["workIncluded","workExcluded","seriesIncluded","seriesExcluded"].map(key=>[...mf[key]])]);
  if(signature!==managerFilterSignature){managerVisibleLimit=40;managerFilterSignature=signature;}
  const visible=arr.slice(0,managerVisibleLimit);
  state.selectedIds=new Set([...state.selectedIds].filter(id=>state.characters.some(c=>c.id===id)));
  if(!arr.length) table.innerHTML=`<div class="empty">条件に合うキャラはいません</div>`;
  else table.innerHTML=visible.map(c=>{
    const row=`<div class="char-row${c.archived?" archived":""}">
-   <input class="row-check" type="checkbox" aria-label="${esc(c.name)}を一括操作の対象にする" data-select="${esc(c.id)}" ${state.selectedIds.has(c.id)?"checked":""}>
+   <label class="row-check-label"><input class="row-check" type="checkbox" aria-label="${esc(c.name)}を一括操作の対象にする" data-select="${esc(c.id)}" ${state.selectedIds.has(c.id)?"checked":""}></label>
    <div><div class="char-name">${c.favorite?`<span class="favorite-mark">★</span>`:""}${esc(c.name)}</div><div class="char-sub">${c.archived?"お休み中":"ガチャ対象"}</div></div>
    <div class="work-cell"><div>${esc(c.work||"作品未設定")}</div><div class="char-sub">${esc(c.series||"部・シリーズ未設定")}</div></div>
    <div class="tags-cell mini-tags">${c.tags.slice(0,5).map(t=>`<span class="mini-tag">${esc(t)}</span>`).join("")||`<span class="char-sub">タグなし</span>`}${c.tags.length>5?`<span class="mini-tag more-tags" title="${esc(c.tags.slice(5).join("、"))}">+${c.tags.length-5}</span>`:""}</div>
@@ -1549,23 +1637,23 @@ function init(){
  document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;if(!$("#novelModal").hidden)closeNovelView();else if(!$("#choiceModal").hidden)closeChooser()});
  document.addEventListener("click",e=>{
   const mode=e.target.closest("[data-facet-mode-for] [data-facet-mode]");
-  if(mode){const kind=mode.closest("[data-facet-mode-for]").dataset.facetModeFor;state.filterEditMode[kind]=mode.dataset.facetMode;renderSharedFilterControls();return}
-  const chip=e.target.closest("[data-facet-kind][data-facet-value]");if(chip)toggleFacet(chip.dataset.facetKind,chip.dataset.facetValue);
+  if(mode){const scope=mode.closest("#screen-manager")?"manage":"gacha",kind=mode.closest("[data-facet-mode-for]").dataset.facetModeFor;filterEditModeFor(scope)[kind]=mode.dataset.facetMode;renderFilterControlsForScope(scope);return}
+  const chip=e.target.closest("[data-facet-kind][data-facet-value]");if(chip)toggleFacet(chip.dataset.facetKind,chip.dataset.facetValue,undefined,chip.closest("#screen-manager")?"manage":"gacha");
  });
- document.addEventListener("contextmenu",e=>{const chip=e.target.closest("[data-facet-kind][data-facet-value]");if(!chip)return;e.preventDefault();toggleFacet(chip.dataset.facetKind,chip.dataset.facetValue,"exclude")});
- $("#gachaSearch").addEventListener("input",e=>{state.filters.search=e.target.value;renderGachaFilters();renderManager()});
- document.addEventListener("click",e=>{const b=e.target.closest("[data-favorite-filter]");if(!b)return;toggleFavoriteFilter()});
- for(const prefix of ["gacha","manage"]){
-  $("#"+prefix+"HeightMin").addEventListener("input",e=>{setHeightFilterFromSlider("min",e.target.value);renderGachaFilters();renderManager()});
-  $("#"+prefix+"HeightMax").addEventListener("input",e=>{setHeightFilterFromSlider("max",e.target.value);renderGachaFilters();renderManager()});
- }
+ document.addEventListener("contextmenu",e=>{const chip=e.target.closest("[data-facet-kind][data-facet-value]");if(!chip)return;e.preventDefault();toggleFacet(chip.dataset.facetKind,chip.dataset.facetValue,"exclude",chip.closest("#screen-manager")?"manage":"gacha")});
+ $("#gachaSearch").addEventListener("input",e=>{state.filters.search=e.target.value;renderGachaFilters()});
+ document.addEventListener("click",e=>{const b=e.target.closest("[data-favorite-filter]");if(!b)return;toggleFavoriteFilter(b.closest("#screen-manager")?"manage":"gacha")});
+ $("#gachaHeightMin").addEventListener("input",e=>{setHeightFilterFromSlider("min",e.target.value,"gacha");renderGachaFilters()});
+ $("#gachaHeightMax").addEventListener("input",e=>{setHeightFilterFromSlider("max",e.target.value,"gacha");renderGachaFilters()});
+ $("#manageHeightMin").addEventListener("input",e=>{setHeightFilterFromSlider("min",e.target.value,"manage");renderManager()});
+ $("#manageHeightMax").addEventListener("input",e=>{setHeightFilterFromSlider("max",e.target.value,"manage");renderManager()});
  $("#tagMode").addEventListener("change",e=>{state.filters.tagMode=e.target.value;renderPicker()});
  $("#tagChips").addEventListener("click",e=>{const b=e.target.closest("[data-tag]");if(!b)return;const t=b.dataset.tag;state.filters.tags.has(t)?state.filters.tags.delete(t):state.filters.tags.add(t);renderGachaFilters()});
  $("#candidatePreview").addEventListener("click",e=>{const x=e.target.closest("[data-exclude-candidate]");if(x)return toggleCandidateExcluded(x.dataset.excludeCandidate);const b=e.target.closest("[data-toggle-candidate]");if(b)toggleCandidateIncluded(b.dataset.toggleCandidate)});
  $("#candidatePreview").addEventListener("contextmenu",e=>{const b=e.target.closest("[data-toggle-candidate]");if(!b)return;e.preventDefault();toggleCandidateExcluded(b.dataset.toggleCandidate)});
  $("#candidatePreviewBox").addEventListener("toggle",e=>{if(e.currentTarget.open)renderCandidatePreview();else $("#candidatePreview").innerHTML=""});
  $("#clearCandidateRules").addEventListener("click",clearCandidateRules);
- $("#clearFilters").addEventListener("click",()=>{const characterIncluded=state.filters.characterIncluded,characterExcluded=state.filters.characterExcluded;state.filters={search:"",workIncluded:new Set(),workExcluded:new Set(),seriesIncluded:new Set(),seriesExcluded:new Set(),tags:new Set(),tagMode:"all",favorite:"all",minHeight:null,maxHeight:null,characterIncluded,characterExcluded};$("#tagMode").value="all";renderGachaFilters();renderManager();showToast("検索・作品・タグなどを解除しました")});
+ $("#clearFilters").addEventListener("click",()=>{const characterIncluded=state.filters.characterIncluded,characterExcluded=state.filters.characterExcluded;state.filters={search:"",workIncluded:new Set(),workExcluded:new Set(),seriesIncluded:new Set(),seriesExcluded:new Set(),tags:new Set(),tagMode:"all",favorite:"all",minHeight:null,maxHeight:null,characterIncluded,characterExcluded};$("#tagMode").value="all";renderGachaFilters();save();showToast("検索・作品・タグなどを解除しました")});
  $("#lockAllResults").addEventListener("click",()=>setAllLocks(true));
  $("#unlockAllResults").addEventListener("click",()=>setAllLocks(false));
  $("#resetAllCategoryRules").addEventListener("click",resetAllCategoryRules);
@@ -1574,6 +1662,8 @@ function init(){
   $("#reloadApp").addEventListener("click",reloadApp);
  $("#rollAll").addEventListener("click",rollAll);$("#buildPrompt").addEventListener("click",()=>buildPrompt(true));$("#copyPrompt").addEventListener("click",copyPrompt);
  $("#simpleWorkSelect").addEventListener("change",e=>setSimpleWorkFilter(e.target.value));
+ $("#simpleWorkOpenManage").addEventListener("click",()=>{const work=simpleSelectedWork();goToScreen("manager","workPanel");if(work)globalThis.DreamGachaWorksUI?.openWork?.(work)});
+ $("#simpleWorkUnlockAndRoll").addEventListener("click",()=>{state.locks.character=false;const input=document.querySelector('[data-lock="character"]');if(input)input.checked=false;updateLock("character");rollCharacter(true);if(!!$("#output").value&&!DreamGachaRecipe.hasManualPrompt())buildPrompt(false);renderGachaFilters();save();showToast("キャラの固定を解除して抽選しました")});
  $("#saveCurrentPreset").addEventListener("click",saveCurrentConditionsPreset);$("#openNovelSave").addEventListener("click",prepareNovelSave);$("#savePresetFromLibrary").addEventListener("click",saveCurrentConditionsPreset);$("#saveNovel").addEventListener("click",saveNovelArchive);
   $("#novelSearch").addEventListener("input",renderNovelList);$("#novelBody").addEventListener("input",()=>$("#novelBodyCount").textContent=fmtChars(novelCharCount($("#novelBody").value)));$("#novelFavoriteOnly").addEventListener("click",()=>{novelFavoriteOnly=!novelFavoriteOnly;$("#novelFavoriteOnly").classList.toggle("active",novelFavoriteOnly);renderNovelList()});$("#output").addEventListener("input",()=>{if(state.promptDraftSnapshot?.prompt)state.promptDraftSnapshot.prompt=$("#output").value;else state.promptDraftSnapshot=DreamGachaRecipe.manualSnapshot();refreshPromptStatus();schedulePromptDraftSave()});
  $("#presetList").addEventListener("click",e=>{const a=e.target.closest("[data-apply-preset]");if(a){const p=state.presets.find(x=>x.id===a.dataset.applyPreset);if(p)applySnapshot(p.snapshot,p.id);return}const r=e.target.closest("[data-reroll-preset]");if(r){const p=state.presets.find(x=>x.id===r.dataset.rerollPreset);if(p)rerollSnapshotScenario(p.snapshot);return}const d=e.target.closest("[data-delete-preset]");if(d){const p=state.presets.find(x=>x.id===d.dataset.deletePreset);if(p&&confirm(`「${p.name}」を削除しますか？`)){state.presets=state.presets.filter(x=>x.id!==p.id);save();renderPresetList()}}});
@@ -1589,11 +1679,11 @@ function init(){
  $("#workProtagonistProfile").addEventListener("input",syncWorkProfileEditor);
  $("#resetWorkProfile").addEventListener("click",()=>{const work=$("#workProfileWork").value;if(!work)return;delete state.workProtagonistProfiles[work];renderWorkProfileEditor(work);save();showToast("作品別の夢主設定を初期化しました")});
 
- $("#manageSearch").addEventListener("input",e=>{state.filters.search=e.target.value;renderManager();renderGachaFilters()});
+ $("#manageSearch").addEventListener("input",e=>{state.manageFilters.search=e.target.value;renderManager()});
  $("#manageSort").addEventListener("change",e=>{state.manage.sort=e.target.value;renderManager()});
  $("#manageMore").addEventListener("click",()=>{managerVisibleLimit+=40;renderManager();});
  $("#manageStatusButtons").addEventListener("click",e=>{const b=e.target.closest("[data-manage-status]");if(!b)return;state.manage.status=state.manage.status===b.dataset.manageStatus?"all":b.dataset.manageStatus;renderManager()});
- $("#clearSharedManagerFilters").addEventListener("click",()=>{state.filters.search="";state.filters.workIncluded.clear();state.filters.workExcluded.clear();state.filters.seriesIncluded.clear();state.filters.seriesExcluded.clear();state.filters.favorite="all";state.filters.minHeight=null;state.filters.maxHeight=null;renderManager();renderGachaFilters();showToast("共通検索条件を解除しました")});
+ $("#clearSharedManagerFilters").addEventListener("click",()=>{state.manageFilters={search:"",workIncluded:new Set(),workExcluded:new Set(),seriesIncluded:new Set(),seriesExcluded:new Set(),favorite:"all",minHeight:null,maxHeight:null};state.manage.status="all";renderManager();showToast("絞り込みを解除しました")});
  $("#selectAllVisible").addEventListener("change",e=>{for(const c of managerFiltered())e.target.checked?state.selectedIds.add(c.id):state.selectedIds.delete(c.id);renderManager()});
  $("#characterTable").addEventListener("change",e=>{const i=e.target.closest("[data-select]");if(!i)return;i.checked?state.selectedIds.add(i.dataset.select):state.selectedIds.delete(i.dataset.select);updateSelectedUI()});
  $("#characterTable").addEventListener("click",e=>{

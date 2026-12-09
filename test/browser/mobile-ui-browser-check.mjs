@@ -57,7 +57,7 @@ try {
     await page.locator('#choiceSearch').fill('パンナコッタ');
     await page.locator('[data-choice-value="jojo-fugo"]').click();
     assert.equal(await page.locator('[data-lock="character"]').isChecked(),true);
-    assert.equal(await page.locator('#rollAll').innerText(),'シチュを回す');
+    assert.equal(await page.locator('#rollAll').innerText(),'ガチャを回す');
     for(let i=0;i<5;i++) await page.locator('#rollAll').click();
     assert.equal(await page.evaluate(() => state.characterId),'jojo-fugo');
     assert.ok((await page.locator('#output').inputValue()).includes('パンナコッタ・フーゴ'));
@@ -130,10 +130,10 @@ try {
     assert.equal(await page.locator('#screen-gacha').getAttribute('data-mode'),'custom');
     assert.deepEqual(await page.evaluate(() => ({values:state.values,locks:state.locks,prompt:document.querySelector('#output').value,extra:document.querySelector('#freeExtra').value})),before);
     await page.locator('[data-gacha-mode="simple"]').click();
+    assert.equal(await page.locator('#manualPromptNotice').isVisible(),true);
     await page.locator('#copyPrompt').click();
-    assert.equal(await page.locator('#promptPreview').getAttribute('open'),'');
+    await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('貼り付け'));
     assert.equal(await page.locator('#output').inputValue(),before.prompt);
-    await page.locator('#copyStoredPrompt').click();
   });
   await check('zero candidates cannot silently draw with the previous character', async () => {
     await page.locator('[data-lock="character"]').uncheck();

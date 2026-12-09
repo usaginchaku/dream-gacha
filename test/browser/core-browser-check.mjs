@@ -63,8 +63,9 @@ try {
     pending = page.waitForEvent('download');await page.locator('#exportAll').click();assert.equal(JSON.parse(await readFile(await (await pending).path(), 'utf8')).characters.length, initial + 2);
     pending = page.waitForEvent('download');await page.locator('#exportTemplate').click();assert.ok((await readFile(await (await pending).path(), 'utf8')).includes('characters'));
   });
-  await check('shared search, multi-select/exclude, chooser, category reset and partial/all locks', async () => {
-    await page.locator('#tab-gacha').click();await page.locator('[data-gacha-mode="custom"]').click();await reveal('#gachaSearch');assert.equal(await page.locator('#gachaSearch').inputValue(), 'QA人物');
+  await check('decoupled search, multi-select/exclude, chooser, category reset and partial/all locks', async () => {
+    await page.locator('#tab-gacha').click();await page.locator('[data-gacha-mode="custom"]').click();await reveal('#gachaSearch');assert.equal(await page.locator('#gachaSearch').inputValue(), '');
+    await page.locator('#gachaSearch').fill('QA人物');
     await reveal('#candidatePreview');await page.locator(`[data-toggle-candidate="${first}"]`).click();await page.locator(`[data-exclude-candidate="${second}"]`).click();
     assert.deepEqual(await page.evaluate(() => filteredCharacters().map(c => c.id)), [first]);await page.locator('#rollAll').click();assert.equal(await page.evaluate(() => state.characterId), first);
     await page.locator('#lockAllResults').click();const locked = await page.evaluate(() => JSON.stringify([state.characterId,state.values]));await page.locator('#rollAll').click();assert.equal(await page.evaluate(() => JSON.stringify([state.characterId,state.values])), locked);
@@ -73,7 +74,7 @@ try {
     await reveal('[data-choose="situation"]');await page.locator('[data-choose="situation"]').click();const choice = await page.locator('[data-choice-value]').first().getAttribute('data-choice-value');await page.locator('[data-choice-value]').first().click();assert.equal(await page.evaluate(() => state.values.situation), choice);
     await page.locator('[data-choose="situation"]').click();await reveal('#choiceCategoryWrap');await page.locator('[data-category-include]').first().click();await page.locator('#choiceClose').click();await page.locator('#resetAllCategoryRules').click();
     assert.equal(await page.evaluate(() => Object.values(state.categoryInclude).some(Boolean)), false);
-    await page.locator('#clearCandidateRules').click();await page.locator('#clearFilters').click();assert.equal(await page.evaluate(() => state.filters.search), '');
+    await page.locator('#clearCandidateRules').click();await page.locator('#clearFilters').click();assert.equal(await page.evaluate(() => state.filters.search), '');assert.equal(await page.evaluate(() => state.manageFilters.search), 'QA人物');
   });
   await check('preset creation, reuse and deletion; help, theme, keyboard navigation and mobile fitting', async () => {
     await page.locator('#saveCurrentPreset').click();await page.locator('#tab-library').click();await page.locator('[data-library-pane="presets"]').click();assert.equal(await page.locator('[data-apply-preset]').count(), 1);await page.locator('[data-apply-preset]').click();assert.equal(await page.locator('#updateCurrentPreset').isVisible(), true);

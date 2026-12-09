@@ -141,3 +141,83 @@ test("failed prompt persistence restores the previous completed text and its sna
  const a=app();run(a,"buildPrompt(false)");const old=json(a,"state.promptDraftSnapshot"),text=a.get("#output").value;
  run(a,"state.values.relationship='新しい条件';save=()=>{throw Error('quota')};");assert.equal(run(a,"buildPrompt(false)"),false);assert.deepEqual(json(a,"state.promptDraftSnapshot"),old);assert.equal(a.get("#output").value,text);
 });
+
+test("S-2: re-rolling after a hand edit updates cards, displays stale manual notice, keeps copy as-is, and rebuilds via simple-mode button",async()=>{
+ const a=app();
+ run(a,"state.pools.mood=['穏やか','切ない'];buildPrompt(false);globalThis.copied='';copyTextToClipboard=async text=>{copied=text};globalThis.promptShown=0;globalThis.DreamGachaExperience={mode:()=>'simple',refresh(){},showPrompt(){promptShown++}};");
+ assert.equal(a.get("#manualPromptNotice").hidden,true);
+ a.get("#output").value="手編集したプロンプト本文";
+ run(a,"DreamGachaRecipe.refresh()");
+ assert.equal(a.get("#manualPromptNotice").hidden,false);
+ assert.equal(a.get("#manualPromptNotice").dataset.state,"current");
+ assert.equal(run(a,"rollAll()"),true);
+ assert.equal(a.get("#output").value,"手編集したプロンプト本文");
+ assert.equal(a.get("#manualPromptNotice").hidden,false);
+ assert.equal(a.get("#manualPromptNotice").dataset.state,"stale");
+ assert.match(a.get("#rollFeedback").textContent,/手編集プロンプトを保持中/);
+ assert.equal(await run(a,"copyPrompt()"),true);
+ assert.equal(run(a,"copied"),"手編集したプロンプト本文");
+ a.context.confirm=()=>false;
+ a.get("#rebuildPrompt").listeners.click();
+ assert.equal(a.get("#output").value,"手編集したプロンプト本文");
+ assert.equal(a.get("#manualPromptNotice").hidden,false);
+ a.context.confirm=()=>true;
+ a.get("#rebuildPrompt").listeners.click();
+ assert.notEqual(a.get("#output").value,"手編集したプロンプト本文");
+ assert.equal(a.get("#manualPromptNotice").hidden,true);
+ assert.equal(run(a,"promptShown"),0,"simple-mode rebuild button must not force promptPreview open");
+});
+
+test("S-1: simple work picker shows active/total counts, resolves character mismatches, and avoids forced custom mode on 0-active works",()=>{
+ const a=app();
+ run(a,`state.characters.push(normalize({id:'c3',name:'休止人物1',work:'お休み作品',archived:true}),normalize({id:'c4',name:'休止人物2',work:'お休み作品',archived:true}));buildPrompt(false);renderGachaFilters();`);
+ assert.match(a.get("#simpleWorkSelect").innerHTML,/すべての作品（2\/4人）/);
+ assert.match(a.get("#simpleWorkSelect").innerHTML,/作品（1\/1人）/);
+ assert.match(a.get("#simpleWorkSelect").innerHTML,/別作品（1\/1人）/);
+ assert.match(a.get("#simpleWorkSelect").innerHTML,/お休み作品（0\/2人）/);
+
+ // Unlocked switch to an active work immediately redraws from that work and updates non-manual output.
+ run(a,"setSimpleWorkFilter('別作品')");
+ assert.equal(run(a,"state.characterId"),"c2");
+ assert.match(a.get("#output").value,/人物2/);
+ assert.equal(a.get("#simpleWorkNotice").hidden,true);
+
+ // Unlocked switch to a 0-active work clears mismatched card, shows inline un-bench route, and rollAll stays in simple mode.
+ run(a,"globalThis.customCalls=0;globalThis.DreamGachaExperience={mode:()=>'simple',refresh(){},showCustom(){customCalls++}};setSimpleWorkFilter('お休み作品')");
+ assert.equal(run(a,"state.characterId"),null);
+ assert.equal(a.get("#simpleWorkNotice").hidden,false);
+ assert.equal(a.get("#simpleWorkOpenManage").hidden,false);
+ assert.equal(a.get("#simpleWorkUnlockAndRoll").hidden,true);
+ assert.match(a.get("#simpleWorkNoticeText").textContent,/お休み作品.*2人.*全員お休み中/);
+ assert.equal(run(a,"rollAll()"),false);
+ assert.equal(run(a,"customCalls"),0,"0-active work in simple mode must not force custom mode");
+ assert.match(a.get("#rollFeedback").textContent,/作品設定でお休み解除/);
+
+ // Locked character mismatch keeps lock and offers inline unlock-and-roll action.
+ run(a,"state.characterId='c1';state.locks.character=true;setSimpleWorkFilter('別作品')");
+ assert.equal(run(a,"state.characterId"),"c1");
+ assert.equal(a.get("#simpleWorkNotice").hidden,false);
+ assert.equal(a.get("#simpleWorkOpenManage").hidden,true);
+ assert.equal(a.get("#simpleWorkUnlockAndRoll").hidden,false);
+});
+
+test("S-3: gacha draw filters and character manager search filters stay independent",()=>{
+ const a=app();
+ run(a,`state.characters=[normalize({id:'c1',name:'太郎',work:'作品A',series:'1部',favorite:true,heightCm:170,heightText:'170cm'}),normalize({id:'c2',name:'次郎',work:'作品B',series:'2部',favorite:false,heightCm:185,heightText:'185cm'})];renderGachaFilters();renderManager();`);
+
+ // Filtering in manager does not narrow gacha candidates.
+ run(a,`state.manageFilters.search='次郎';toggleFacet('work','作品B','include','manage');toggleFavoriteFilter('manage');setHeightFilterFromSlider('min',180,'manage');renderManager();`);
+ assert.equal(run(a,"state.filters.search"),"");
+ assert.equal(run(a,"state.filters.favorite"),"all");
+ assert.equal(run(a,"state.filters.minHeight"),null);
+ assert.deepEqual(json(a,"[...state.filters.workIncluded]"),[]);
+ assert.deepEqual(json(a,"filteredCharacters().map(c=>c.id)"),["c1","c2"]);
+ assert.deepEqual(json(a,"managerFiltered().map(c=>c.id)"),[]);
+ run(a,`toggleFavoriteFilter('manage')`);
+ assert.deepEqual(json(a,"managerFiltered().map(c=>c.id)"),["c2"]);
+
+ // Filtering in gacha does not narrow manager list.
+ run(a,`setSimpleWorkFilter('作品A');state.filters.search='太郎';toggleFavoriteFilter('gacha');renderGachaFilters();`);
+ assert.deepEqual(json(a,"filteredCharacters().map(c=>c.id)"),["c1"]);
+ assert.deepEqual(json(a,"managerFiltered().map(c=>c.id)"),["c2"]);
+});
