@@ -8,7 +8,7 @@ const state={
  manage:{status:"all",sort:"work"},
  categoryInclude:{character:null,relationship:null,situation:null,mood:null,extra:null},
  categoryExcluded:{character:new Set(),relationship:new Set(),situation:new Set(),mood:new Set(),extra:new Set()},
-  presets:[], requestProtagonist:null, conditionEditMode:false, editingPresetId:"", supportingSituation:"", protagonistProfile:DEFAULT_PROTAGONIST_PROFILE, workProtagonistProfiles:{}, worldMode:DEFAULT_WORLD_MODE, themeMode:"system", promptDraftSnapshot:null
+  presets:[], requestProtagonist:null, conditionEditMode:false, editingPresetId:"", supportingSituation:"", protagonistProfile:DEFAULT_PROTAGONIST_PROFILE, workProtagonistProfiles:{}, worldMode:DEFAULT_WORLD_MODE, themeMode:"system", promptDraftSnapshot:null, promptVariant:"generic", wrapCodeBlock:false
 };
 const $=s=>document.querySelector(s);
 const unique=a=>[...new Set(a.filter(Boolean))].sort((x,y)=>x.localeCompare(y,"ja"));
@@ -196,6 +196,7 @@ function applySettingsState(saved,overrides={}){
  state.workProtagonistProfiles=source.workProtagonistProfiles&&typeof source.workProtagonistProfiles==="object"?{...source.workProtagonistProfiles}:{};
  state.worldMode=Object.prototype.hasOwnProperty.call(WORLD_MODES,source.worldMode)?source.worldMode:DEFAULT_WORLD_MODE;
  state.themeMode=["system","light","dark"].includes(source.themeMode)?source.themeMode:"system";
+ state.promptVariant=typeof PROMPT_VARIANT_IDS!=="undefined"&&PROMPT_VARIANT_IDS.includes(source.promptVariant)?source.promptVariant:"generic";state.wrapCodeBlock=!!source.wrapCodeBlock;
  state.deletedSeedIds=new Set(source.deletedSeedIds||[]);state.characterId=state.characters.some(c=>c.id===source.characterId&&!c.archived)?source.characterId:null;
  state.values={...(source.values||{})};state.locks={character:false,relationship:false,situation:false,mood:false,extra:false,...(source.locks||{})};
  const f=source.filters||{};state.filters={search:String(f.search||""),workIncluded:new Set(f.workIncluded||[]),workExcluded:new Set(f.workExcluded||[]),seriesIncluded:new Set(f.seriesIncluded||[]),seriesExcluded:new Set(f.seriesExcluded||[]),tags:new Set(canonicalizeTags(f.tags||[])),tagMode:f.tagMode==="any"?"any":"all",favorite:["favorite","normal"].includes(f.favorite)?f.favorite:"all",minHeight:Number.isFinite(f.minHeight)?f.minHeight:null,maxHeight:Number.isFinite(f.maxHeight)?f.maxHeight:null,characterIncluded:new Set(f.characterIncluded||[]),characterExcluded:new Set(f.characterExcluded||[])};
@@ -388,10 +389,12 @@ function snapshotAutoTitle(s){return `${s?.character?.name||"キャラ未指定"
 function novelDisplayTitle(n){
  return String(n?.title||"").trim()||"無題";
 }
+const PROMPT_VARIANT_LABELS={gemini:"Gemini向け",chatgpt:"ChatGPT向け",claude:"Claude向け",muse:"Muse向け"};
 function snapshotMetaHtml(s){
  if(!s)return "条件なし";
  const world=WORLD_MODES[s.worldMode]?.label;
- return [s.character?.name,world,s.relationship,s.situation,s.supportingSituation,s.mood,s.extra].filter(Boolean).map(v=>`<span class="library-tag">${esc(v)}</span>`).join("");
+ const variant=DreamGachaPrompts.promptVariantOf(s);
+ return [s.character?.name,world,s.relationship,s.situation,s.supportingSituation,s.mood,s.extra,variant!=="generic"?`出力先：${PROMPT_VARIANT_LABELS[variant]||variant}`:null].filter(Boolean).map(v=>`<span class="library-tag">${esc(v)}</span>`).join("");
 }
 function saveCurrentConditionsPreset(){return DreamGachaRecipe.savePreset(false)}
 function applySnapshot(snap,presetId=""){
@@ -401,6 +404,7 @@ function applySnapshot(snap,presetId=""){
  state.promptSelection=DreamGachaDomain.clone(state.promptContextOverride.selection);state.promptOutput=DreamGachaDomain.clone(state.promptContextOverride.output);
  DreamGachaContextUI.resetOutputDraft();
  const resolved=DreamGachaDomain.resolveSnapshot(snap,state.characters,DEFAULT_PROTAGONIST_PROFILE);
+ state.promptVariant=DreamGachaPrompts.promptVariantOf(snap);state.wrapCodeBlock=!!snap.wrapCodeBlock;
  state.characterId=resolved.characterId;
  for(const k of DreamGachaData.SNAPSHOT_KEYS)state.values[k]=resolved[k];
  state.worldMode=resolved.worldMode;
@@ -522,7 +526,7 @@ function prepareNovelSave(){
 async function saveNovelArchive(){
   const body=$("#novelBody").value;if(!body.trim())return showToast("夢小説本文を貼り付けてください");
   const snap=DreamGachaDomain.clone(novelDraftSnapshot||state.promptDraftSnapshot||snapshotCurrentConditions()),title=$("#novelTitle").value.trim()||"無題",enteredMemo=$("#novelMemo").value.trim(),now=new Date().toISOString();
-  const novel={id:libraryId("novel"),title,body,...readNovelGeneration(),charCount:novelCharCount(body),memo:enteredMemo===String(snap.prompt||"").trim()?"":enteredMemo,favorite:$("#novelFavorite").checked,createdAt:now,updatedAt:now,snapshot:snap,promptSnapshot:String(snap.prompt||"")};
+  const novel={id:libraryId("novel"),title,body,...readNovelGeneration(),promptVariant:DreamGachaPrompts.promptVariantOf(snap),charCount:novelCharCount(body),memo:enteredMemo===String(snap.prompt||"").trim()?"":enteredMemo,favorite:$("#novelFavorite").checked,createdAt:now,updatedAt:now,snapshot:snap,promptSnapshot:String(snap.prompt||"")};
  try{
    await novelPut(novel);
    DreamGachaUI.resetNovelForm();
@@ -1469,7 +1473,7 @@ function resetScenario(){
  if(!confirm("シチュ・雰囲気・追加条件・世界観・夢主設定・固定プロンプトを初期状態に戻しますか？\nキャラ一覧と、登録した文章の好み・舞台・補足設定集は残します。舞台の選択・今回の除外・分量・視点は解除します。"))return;
  state.promptSelection=DreamGachaContext.emptySelection();state.promptOutput=DreamGachaContext.emptyOutput();state.promptContextOverride=null;
  DreamGachaContextUI.resetOutputDraft();
- state.requestProtagonist=null;state.supportingSituation="";state.conditionEditMode=false;state.editingPresetId="";state.pools=structuredClone(DEFAULT_POOLS);state.basePrompt=DEFAULT_BASE_PROMPT;state.basePromptLabel="";state.basePromptReference=null;state.protagonistProfile=DEFAULT_PROTAGONIST_PROFILE;state.workProtagonistProfiles={};state.worldMode=DEFAULT_WORLD_MODE;
+ state.requestProtagonist=null;state.supportingSituation="";state.conditionEditMode=false;state.editingPresetId="";state.pools=structuredClone(DEFAULT_POOLS);state.basePrompt=DEFAULT_BASE_PROMPT;state.basePromptLabel="";state.basePromptReference=null;state.protagonistProfile=DEFAULT_PROTAGONIST_PROFILE;state.workProtagonistProfiles={};state.worldMode=DEFAULT_WORLD_MODE;state.promptVariant="generic";state.wrapCodeBlock=false;
  for(const k of ["relationship","situation","mood","extra"]){state.categoryInclude[k]=null;state.categoryExcluded[k].clear();updateCategoryStatus(k)}
  renderPoolEditors();DreamGachaRecipe.render();save();showToast("シチュ設定を初期化しました");
 }

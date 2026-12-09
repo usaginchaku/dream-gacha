@@ -138,6 +138,8 @@
         </div><button type="button" class="small-btn" id="contextOutputSave">分量・視点を適用</button></details>
       </details>
       <button type="button" class="active-settings-link" id="activeSettingsLink" hidden></button>
+      <div class="field custom-only" style="margin-top:14px"><label for="promptVariant">出力先AI <span class="label">（選ぶと、そのAI向けの短い指示をプロンプトの末尾に足します）</span></label><select id="promptVariant"><option value="generic">指定なし（標準）</option><option value="gemini">Gemini</option><option value="chatgpt">ChatGPT</option><option value="claude">Claude</option><option value="muse">Muse</option></select></div>
+      <label class="lock-label custom-only" style="margin-top:10px"><input id="wrapCodeBlock" type="checkbox"> 出力をコードブロック（text）で囲むよう指示する</label>
       <div class="main-actions single custom-only"><button class="secondary" id="buildPrompt">プロンプトを生成</button></div>
       <div class="gacha-primary-actions"><button class="primary" id="rollAll"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="M8 8h.01M16 8h.01M12 12h.01M8 16h.01M16 16h.01"/></svg><span>ガチャを回す</span></button><button class="secondary" id="copyPrompt">プロンプトをコピー</button></div>
       <div class="library-quick-actions">
@@ -619,22 +621,22 @@
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <dialog id="characterCardDialog" class="character-card-dialog" aria-labelledby="characterCardTitle"></dialog>
 
-<script src="src/app-data.js?v=53"></script>
+<script src="src/app-data.js?v=54"></script>
 <script src="src/app-context.js?v=48"></script>
-<script src="src/app-domain.js?v=49"></script>
-<script src="src/app-prompts.js?v=48"></script>
-<script src="src/app-storage.js?v=53"></script>
+<script src="src/app-domain.js?v=50"></script>
+<script src="src/app-prompts.js?v=49"></script>
+<script src="src/app-storage.js?v=54"></script>
 <script src="src/app-ui.js?v=46"></script>
 <script src="src/character-format.js?v=50"></script>
 <script src="data/character-data.generated.js?v=526a2565f529"></script>
-<script src="src/seed-data.js?v=53"></script>
+<script src="src/seed-data.js?v=54"></script>
 <script src="src/stage-presets.js?v=52"></script>
 <script src="src/app-context-ui.js?v=48"></script>
 <script src="src/app-character-card-ui.js?v=48"></script>
-<script src="src/app-recipe.js?v=49"></script>
+<script src="src/app-recipe.js?v=50"></script>
 <script src="src/app-works-ui.js?v=51"></script>
 <script src="src/app-experience.js?v=50"></script>
-<script src="src/app.js?v=52"></script>
+<script src="src/app.js?v=53"></script>
 
 
 </body></html>
