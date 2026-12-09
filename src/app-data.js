@@ -2,7 +2,7 @@
   "use strict";
   root.DreamGachaData=Object.freeze({
     SETTINGS_KEY:"dreamGachaSettings",
-    SETTINGS_VERSION:47,
+    SETTINGS_VERSION:48,
     BACKUP_SCHEMA:"dream-gacha.full-backup",
     BACKUP_VERSION:4,
     SNAPSHOT_KEYS:Object.freeze(["relationship","situation","mood","extra"]),
