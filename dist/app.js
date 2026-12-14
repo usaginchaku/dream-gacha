@@ -148,6 +148,7 @@ function menu(){
   modal("メニュー",'<div class="menuGrid">'+
     btn("shelf","本棚","book")+btn("manage","キャラ管理","users")+btn("settings","設定","gear")+
     '</div><h3>今回の設定</h3>'+stack(entry("profile","夢主設定",profileLabel(),"user")+
+    (s.presets.length||s.draft.recipe?entry("oncePreset","執筆プリセット",presetLabel(),"pen"):"")+
     entry("notes","キャラカルテ",nameOf(findChar(s)),"file")));
 }
 function conflict(){
@@ -321,7 +322,7 @@ function saveChar(v){
   const c=s.cast.find(c=>c.id===v)||{id:id()},height=Number(val("charHeight"))||null;
   if(!val("charName")||!val("charWork"))throw Error("名前と作品を入力してください");
   if($("#charHeight").validity.badInput||height!==null&&(!Number.isFinite(height)||height<=0))throw Error("身長は正の数で入力してください");
-  if(c.id===s.draft.character&&c.work!==val("charWork"))delete s.draft.personal;
+  if(c.id===s.draft.character&&(c.work!==val("charWork")||(c.series||"")!==val("charSeries")))resetCharacterSettings(s.draft);
   if(height!==c.heightCm)Object.assign(c,{heightCm:height,heightText:height?height+"cm":"",heightStatus:"custom",heightSource:""});
   Object.assign(c,{name:val("charName"),work:val("charWork"),series:val("charSeries"),tags:unique(val("charTags").split(/[、,，]/).map(x=>x.trim()).filter(Boolean)),favorite:$("#charFav").checked,archived:$("#charRest").checked});
   if(!v)s.cast.unshift(c);
@@ -344,15 +345,131 @@ Object.assign(actions,{
   batch:v=>{context.found.forEach(c=>c.archived=v==="rest"||v==="fav"&&!c.favorite);if(findChar(s).archived)s.locks.character=false;commit();back()},
   editChar,saveChar,
   random:()=>{s.locks.character=false;finish("次のガチャからキャラを抽選します")},
-  setChar:v=>{remember();if(v!==s.draft.character)delete s.draft.personal;s.draft.character=v;findChar(s).archived=false;s.locks.character=true;finish()}
+  setChar:v=>{remember();if(v!==s.draft.character)resetCharacterSettings(s.draft);s.draft.character=v;findChar(s).archived=false;s.locks.character=true;finish()}
 });
 const profileLabel=()=>(s.draft.personal?"今回のみ　":"")+(profiles(s).label||"個別設定");
+const scopeLabel=p=>[p.work,p.series,p.char&&(s.cast.find(c=>c.id===p.char)?.name||"未登録キャラ"),
+  SEED.worlds[p.world]?.label,s.stages.find(t=>t.id===p.stage)?.title].filter(Boolean).join(" ／ ");
+function scopeForm(p){
+  return check("auto","条件が合うときに自動適用",p.auto)+
+    '<div id="conditions">'+select("work","作品",workOptions(),p.work)+
+    '<div id="seriesBox">'+select("series","部・シリーズ",[])+'</div>'+
+    '<details '+(p.char||p.world||p.stage?"open":"")+'><summary>キャラ・世界観・舞台で絞る</summary>'+
+    select("char","キャラクター",[])+select("personaWorld","世界観",[["","すべて"],...worldOptions()],p.world)+
+    select("stage","舞台",[["","すべて"],...stageOptions().slice(1)],p.stage)+'</details></div>';
+}
+function bindScope(p){
+  function chars(selected){
+    const work=val("work"),series=val("series");
+    const list=s.cast.filter(c=>(!work||c.work===work)&&(!series||c.series===series));
+    $("#char").innerHTML=opts([["","すべて"],...list.map(c=>[c.id,nameOf(c)+" ／ "+workOf(c)])],selected);
+  }
+  function series(selected){
+    const work=val("work");
+    const list=work?unique(s.cast.filter(c=>c.work===work).map(c=>c.series).filter(Boolean)):[];
+    $("#seriesBox").hidden=!list.length;
+    $("#series").innerHTML=opts([["","すべて"],...pairs(list)],selected);
+  }
+  $("#work").onchange=()=>{series("");chars("")};
+  $("#series").onchange=()=>chars("");
+  series(p.series);chars(p.char);
+  const toggle=()=>$("#conditions").hidden=!$("#auto").checked;
+  $("#auto").onchange=toggle;toggle();
+}
+const scopeInputs=["auto","work","series","char","personaWorld","stage"];
+function readScope(){
+  const p={auto:$("#auto").checked,work:val("work"),series:val("series"),char:val("char"),world:val("personaWorld"),stage:val("stage")};
+  if(p.auto&&!scopeKeys.some(k=>p[k]))throw Error("自動適用の条件を選択してください");
+  if(p.auto&&p.stage&&p.world&&s.stages.find(t=>t.id===p.stage)?.worldMode!==p.world)throw Error("舞台に合う世界観を選んでください");
+  return p;
+}
+function formatForm(f,inherit=false){
+  return (inherit?presetFields:Object.keys(formats)).map(k=>{
+    const [title,items]=formats[k];
+    const options=pairs([...Object.keys(items),...(k==="age"?[]:["カスタム"])]);
+    if(inherit)options.unshift(["","引き継ぐ"]);
+    return select(k,title,options,f[k])+(k==="age"?"":'<div id="'+k+'Box">'+input(k+"Text",title+"の指定",f[k+"Text"])+'</div>');
+  }).join("");
+}
+function bindFormat(){
+  for(const k of presetFields){
+    const toggle=()=>$("#"+k+"Box").hidden=val(k)!=="カスタム";
+    $("#"+k).onchange=toggle;toggle();
+  }
+}
+function presetLabel(){
+  if(s.draft.recipe)return "復元した文章設定";
+  const list=matchingPresets(s);
+  return (s.draft.preset?"今回のみ　":"")+(list.map(p=>p.name).join(" ＋ ")||"共通設定");
+}
+function presets(){
+  const active=matchingPresets(s);
+  modal("執筆プリセット",hint("項目ごとにキャラ → 部・シリーズ → 作品の順で優先。同じ条件なら上の設定を使います。")+
+    stack(s.presets.map(p=>entry("editPreset",p.name,[p.auto?scopeLabel(p):"手動のみ",p.voice,s.personas.find(x=>x.id===p.persona)?.name].filter(Boolean).join("　"),
+      active.includes(p)&&!s.draft.recipe?"check":"pen",p.id)).join("")||
+      '<div class="box">作品や部に合わせて、文体や夢主を自動で切り替えられます。</div>'),
+    main("editPreset","プリセットを追加","plus"),settings);
+}
+function editPreset(v,duplicate=false){
+  const c=findChar(s),key=duplicate?"":v;
+  const p=s.presets.find(x=>x.id===v)||{auto:true,work:c.work,series:c.series};
+  modal("執筆プリセット",input("nickname","プリセット名",(p.name||"")+(duplicate?"のコピー":""),"空欄なら適用先の名前")+
+    scopeForm(p)+formatForm(p,true)+
+    select("persona","夢主",[["","自動・標準を引き継ぐ"],...s.personas.map(x=>[x.id,x.name])],p.persona)+
+    (!s.personas.length?hint("「設定 → 夢主設定」で作ったプロフィールを選べます。"):"")+
+    check("replaceStyle","「文章の好み」を上書き",p.style!=null)+
+    (s.style?hint("共通の好みが文体より優先されます。上書きをオンにして空欄にすると外せます。"):"")+
+    '<div id="styleBox">'+area("style","この設定での文章の好み",p.style,3,"空欄で共通の好みを外す")+'</div>'+
+    '<details '+(p.direction||p.exclude?"open":"")+'><summary>執筆の補足・避けたい要素</summary>'+
+    area("direction","執筆の補足",p.direction,3)+area("exclude","共通の禁止事項に追加",p.exclude,2)+'</details>',
+    (key?btn("removePreset","削除","trash","danger",key)+btn("clonePreset","複製","copy","border",key):"")+main("savePreset","保存","check",key),presets);
+  bindScope(p);bindFormat();
+  const toggle=()=>$("#styleBox").hidden=!$("#replaceStyle").checked;
+  $("#replaceStyle").onchange=toggle;toggle();
+  watchEdits("nickname",...scopeInputs,...presetFields.flatMap(k=>[k,k+"Text"]),"persona","replaceStyle","style","direction","exclude");
+}
+function oncePreset(){
+  modal("今回の執筆プリセット",hint("選んだ項目を優先します。次の全体抽選かキャラ変更で自動に戻ります。")+
+    stack(entry("choosePreset","自動に戻す","",!s.draft.preset&&!s.draft.recipe?"check":"roll")+
+      s.presets.map(p=>entry("choosePreset",p.name,p.voice,p.id===s.draft.preset?"check":"pen",p.id)).join("")),
+    btn("presets","管理","gear"),menu);
+}
+Object.assign(actions,{
+  presets,oncePreset,editPreset:v=>editPreset(v),clonePreset:v=>{if(canDismiss())editPreset(v,true)},
+  choosePreset:v=>{
+    delete s.draft.recipe;
+    if(v)s.draft.preset=v;else delete s.draft.preset;
+    finish(presetLabel());
+  },
+  savePreset:v=>{
+    const p={id:v||id(),...readScope(),persona:val("persona")};
+    p.name=val("nickname")||scopeLabel(p);
+    if(!p.name)throw Error("名前を入力してください");
+    for(const k of presetFields){
+      if(val(k))p[k]=val(k);
+      if(p[k]==="カスタム")p[k+"Text"]=val(k+"Text");
+    }
+    if($("#replaceStyle").checked)p.style=val("style");
+    for(const k of ["direction","exclude"])if(val(k))p[k]=val(k);
+    if(!validPreset(p))throw Error("カスタムの内容を入力してください");
+    if(!p.persona&&p.style==null&&!p.direction&&!p.exclude&&!presetFields.some(k=>p[k]))throw Error("文体や夢主などをひとつ選んでください");
+    if(v)s.presets[s.presets.findIndex(x=>x.id===v)]=p;else s.presets.push(p);
+    commit();presets();
+  },
+  removePreset:v=>{
+    if(!confirm("このプリセットを削除しますか？"))return;
+    s.presets=s.presets.filter(x=>x.id!==v);
+    if(s.draft.preset===v)delete s.draft.preset;
+    commit();presets();
+  }
+});
+
 function personas(){
   const row=(v,title,sub)=>'<div class="listrow">'+ib("useDefault","標準に設定","star",v,s.defaultPersona===v)+
     entry(v?"editPersona":"standard",title,sub,"",v)+'</div>';
-  modal("夢主設定",hint("★ 標準　／　自動適用は一致する条件が多い順、同数なら上から優先")+
+  modal("夢主設定",hint("★ 標準　／　部別設定や夢主の紐付けがあるとキャラ → 部 → 作品の順。それ以外は条件数の多い順。")+
     row("","共通・作品別","作品ごとの設定を加算")+
-    s.personas.map(p=>row(p.id,p.name,p.auto?["自動",p.work,s.cast.find(c=>c.id===p.char)?.name,SEED.worlds[p.world]?.label,s.stages.find(t=>t.id===p.stage)?.title].filter(Boolean).join(" ／ "):"")).join(""),
+    s.personas.map(p=>row(p.id,p.name,p.auto?"自動 ／ "+scopeLabel(p):"")).join(""),
     main("editPersona","プロフィールを追加","plus"),settings);
 }
 function editPersona(v,duplicate=false){
@@ -360,19 +477,10 @@ function editPersona(v,duplicate=false){
   const key=duplicate?"":v;
   modal("プロフィール",input("nickname","プロフィール名",(p.name||"")+(duplicate?"のコピー":""))+
     area("bio","夢主設定",p.body,7,"名前・年齢・性別・身長・口調・経歴など自由に")+
-    check("auto","条件が合うときに自動適用",!duplicate&&p.auto)+
-    '<div id="conditions">'+select("work","作品",workOptions(),p.work)+
-    select("char","キャラクター",[],p.char)+select("personaWorld","世界観",[["","すべて"],...worldOptions()],p.world)+
-    select("stage","舞台",[["","すべて"],...stageOptions().slice(1)],p.stage)+'</div>',
+    scopeForm({...p,auto:!duplicate&&p.auto})+
     (key?btn("removePersona","削除","trash","danger",key)+btn("clonePersona","複製","copy","border",key):"")+main("savePersona","保存","check",key),personas);
-  function chars(selected){
-    $("#char").innerHTML=opts([["","すべて"],...s.cast.filter(c=>!val("work")||val("work")===c.work).map(c=>[c.id,nameOf(c)+" ／ "+workOf(c)])],selected);
-  }
-  $("#work").onchange=()=>chars("");
-  chars(p.char);
-  const toggle=()=>$("#conditions").hidden=!$("#auto").checked;
-  $("#auto").onchange=toggle;toggle();
-  watchEdits("nickname","bio","auto","work","char","personaWorld","stage");
+  bindScope(p);
+  watchEdits("nickname","bio",...scopeInputs);
 }
 function preference(x,status){
   const k=context.k,map={...s.prefs[k],[x]:status};
@@ -384,15 +492,16 @@ Object.assign(actions,{
   personas,editPersona:v=>editPersona(v),clonePersona:v=>{if(canDismiss())editPersona(v,true)},
   useDefault:v=>{s.defaultPersona=v;commit();personas()},
   removePersona:v=>{
-    if(!confirm("このプロフィールを削除しますか？"))return;
+    const linked=s.presets.filter(p=>p.persona===v);
+    if(!confirm("このプロフィールを削除しますか？"+(linked.length?" 執筆プリセットの夢主も自動に戻ります。":"")))return;
+    for(const p of linked)p.persona="";
     s.personas=s.personas.filter(x=>x.id!==v);
     if(s.defaultPersona===v)s.defaultPersona="";
     commit();personas();
   },
   savePersona:v=>{
-    const item={id:v||id(),name:val("nickname"),body:val("bio"),auto:$("#auto").checked,work:val("work"),char:val("char"),world:val("personaWorld"),stage:val("stage")};
+    const item={id:v||id(),name:val("nickname"),body:val("bio"),...readScope()};
     if(!item.name||!item.body)throw Error("名前と設定を入力してください");
-    if(item.auto&&!(item.work||item.char||item.world||item.stage))throw Error("自動適用の条件を選択してください");
     if(v)Object.assign(s.personas.find(p=>p.id===v),item);else s.personas.push(item);
     commit();personas();
   },
@@ -457,7 +566,7 @@ function currentPrompt(){
 function promptView(){
   const base=compose(s),value=currentPrompt();
   modal("プロンプトを確認",'<div class="line spread"><div class="grow">'+select("model","出力先AI",Object.entries(targets),s.model)+'</div><div class="grow">'+check("wrap","コードブロック",s.wrap)+'</div></div>'+
-    '<p class="hint" style="margin:12px 0">'+esc([nameOf(findChar(s)),profileLabel(),recipe(s).age,s.draft.recipe?"復元した文章設定":"",stageOf(s)?.title||SEED.worlds[s.world].label,"カルテ・補足 "+notesFor(s).length+"件"].filter(Boolean).join("　/　"))+'</p>'+
+    '<p class="hint" style="margin:12px 0">'+esc([nameOf(findChar(s)),profileLabel(),recipe(s).age,s.presets.length||s.draft.recipe?presetLabel():"",stageOf(s)?.title||SEED.worlds[s.world].label,"カルテ・補足 "+notesFor(s).length+"件"].filter(Boolean).join("　/　"))+'</p>'+
     (conflict()?'<p class="warning">'+esc(conflict())+'</p>':"")+
     area("result","完成文（直接編集できます）",value,12)+'<div class="flex spread"><small id="length"></small>'+btn("toCondition","今回の条件を見る","down","chip")+btn("rebuild","再生成","roll","chip")+'</div>'+hint("手編集はこの条件の間だけ有効です。残したい文は本棚に保存してください。"),
     btn("save","保存","bookmark")+main("copy","コピー","copy"));
@@ -595,7 +704,8 @@ Object.assign(actions,{
 });
 function settings(){
   modal("設定",stack(entry("personas","夢主設定",profileLabel(),"user")+
-    entry("writing","文章とプロンプト",[recipe(s).age,recipe(s).voice,recipe(s).size,recipe(s).pov].join(" ／ "),"pen")+
+    entry("presets","執筆プリセット",s.presets.length?presetLabel():"作品・部・キャラ別","pen")+
+    entry("writing","文章とプロンプト",["共通",s.format.age,s.format.voice,s.format.size,s.format.pov].join(" ／ "),"pen")+
     entry("pools","ガチャ候補",fields.map(k=>labels[k]+" "+s.pools[k].length).join(" ／ "),"spark")+
     entry("stages","舞台設定",s.stages.length+"種類の舞台を編集","globe")+
     entry("backup","データ管理","バックアップ・旧版からの読み込み","file"))+
@@ -603,18 +713,14 @@ function settings(){
 }
 function writing(){
   modal("文章とプロンプト",select("model","出力先AI",Object.entries(targets),s.model)+check("wrap","小説をコードブロックで囲む",s.wrap)+
-    Object.entries(formats).map(([k,[title,items]])=>select(k,title,pairs([...Object.keys(items),...(k==="age"?[]:["カスタム"])]),recipe(s)[k])+
-      (k==="age"?"":'<div id="'+k+'Box">'+input(k+"Text",title+"の指定",recipe(s)[k+"Text"])+'</div>')).join("")+
-    area("style","文章の好み",recipe(s).style??s.style,4,"視点、長さ、好きな描写、避けたい表現など")+
+    formatForm(s.format)+
+    area("style","文章の好み",s.style,4,"視点、長さ、好きな描写、避けたい表現など")+
     area("avoid","本文で避けてほしい要素",s.avoid,2)+
     area("base","固定プロンプト",s.base,10)+hint("第8章の {{ここにキャラクター…}} を残すと、そこに条件が入ります。目印がなければ末尾に追加します。")+
     '<div class="flex">'+btn("defaultBase","標準 Ver."+promptRevision+" に戻す","roll","chip")+btn("oldBase","Ver.0.2.2","","chip")+'</div>'+
     (s.templates.length?select("version","過去の固定文",[["","過去の文を読み込む"],...s.templates.map((t,i)=>[String(i),date(t.time)+"　"+t.base.slice(0,24)])]):""),
     main("saveWriting","保存する"),settings);
-  for(const k of ["voice","size","pov"]){
-    const toggle=()=>$("#"+k+"Box").hidden=val(k)!=="カスタム";
-    $("#"+k).onchange=toggle;toggle();
-  }
+  bindFormat();
   watchEdits("avoid","style","base","model","wrap","age","voice","size","pov","voiceText","sizeText","povText");
   if($("#version"))$("#version").onchange=()=>{if(val("version"))$("#base").value=s.templates[+val("version")].base};
 }

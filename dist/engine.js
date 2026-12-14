@@ -15,7 +15,7 @@ const initial=()=>({
   castRevision,cast:copy(CAST),pools:stockPools(),world:"canon",stage:"",stages:copy(SEED.stages),
   hero:"ネームレスの夢主。性別・外見を一律に決めず、状況に自然な言動を描く。",
   byWork:Object.fromEntries(Object.entries(SEED.byWork).map(([k,v])=>[k,v.replaceAll("成人女性の","").replaceAll("成人女性","人物")])),
-  personas:[],defaultPersona:"",prefs:{},avoid:"",format:defaults(),base:standardBase,model:"generic",wrap:false,style:"",
+  presets:[],personas:[],defaultPersona:"",prefs:{},avoid:"",format:defaults(),base:standardBase,model:"generic",wrap:false,style:"",
   draft:{...openingDraft},
   locks:{},filter:defaultFilter(),notes:[],history:[],books:[],templates:[]
 });
@@ -33,7 +33,7 @@ function fitsHeight(c,f){
 function candidates(s,k,f=s.filter,c=findChar(s)){
   if(k==="character")return s.cast.filter(c=>!c.archived&&(!f.work||f.work===c.work)&&(!f.series||f.series===c.series)&&
     (!f.tag||c.tags.includes(f.tag))&&(!f.favorites||c.favorite)&&fitsHeight(c,f)).map(c=>c.id);
-  return s.pools[k].filter(x=>s.prefs?.[k]?.[x]!=="rest"&&(recipe(s).age!=="原作年齢"||!/成人同士|前戯|欲情|ディープキス|押し倒/.test(x))&&
+  return s.pools[k].filter(x=>s.prefs?.[k]?.[x]!=="rest"&&((s.draft.recipe||s.format).age!=="原作年齢"||!/成人同士|前戯|欲情|ディープキス|押し倒/.test(x))&&
     (k!=="situation"||fits(x,s.world,c))&&(!f.categories[k]||f.categories[k]===category(k,x)));
 }
 function incompatible(rel,x){
@@ -44,9 +44,9 @@ function incompatible(rel,x){
 }
 function draw(s,only=null,count=1){
   // Restored specifications apply to that draft. A fresh roll uses current settings.
-  if(!only&&s.draft.recipe){
+  if((!only||only==="character")&&(s.draft.recipe||s.draft.preset)){
     s={...s,draft:{...s.draft}};
-    delete s.draft.recipe;
+    delete s.draft.recipe;delete s.draft.preset;
   }
   const changing=keys.filter(k=>(!only||k===only)&&!s.locks[k]);
   if(!changing.length)throw Error("固定を解除すると引き直せます");
@@ -90,7 +90,7 @@ function draw(s,only=null,count=1){
       if(repeated())continue;
     }
     checkTwist(d);
-    if(d.character!==s.draft.character)delete d.personal;
+    if(d.character!==s.draft.character)resetCharacterSettings(d);
     out.push(d);
   }
   if(out.length===1&&changing.every(k=>out[0][k]===s.draft[k]))throw Error("ほかの候補がありません。絞り込みをゆるめてください");
@@ -98,13 +98,18 @@ function draw(s,only=null,count=1){
 }
 function profiles(s,d=s.draft){
   if(d.personal)return d.personal;
-  const c=findChar(s,d),scope={work:c?.work,char:c?.id,world:s.world,stage:s.stage};
+  const c=findChar(s,d),scope=scopeOf(s,d);
+  const link=matchingPresets(s,d).find(p=>p.persona);
+  // Keep legacy ties and condition counts until this scope uses series or a linked profile.
+  const ranked=link||s.personas.some(p=>p.auto&&p.series&&scopeRank(p,scope));
   let chosen=s.personas.find(p=>p.id===s.defaultPersona),best=0;
   for(const p of s.personas){
-    const keys=Object.keys(scope).filter(k=>p[k]);
-    if(p.auto&&keys.length>best&&keys.every(k=>scope[k]===p[k])){
-      chosen=p;best=keys.length;
-    }
+    if(!p.auto||!scopeRank(p,scope))continue;
+    const rank=ranked?scopeRank(p,scope):scopeKeys.filter(k=>p[k]).length;
+    if(rank>best){chosen=p;best=rank}
+  }
+  if(link&&(link.id===d.preset||scopeRank(link,scope)>=best)){
+    chosen=s.personas.find(p=>p.id===link.persona)||chosen;
   }
   return chosen?{common:chosen.body,work:"",label:chosen.name}:{common:s.hero,work:s.byWork[c?.work]||"",label:"共通・作品別"};
 }
@@ -132,11 +137,12 @@ function compose(s){
   add("キャラ",c.name);
   add("作品",c.work);add("部・シリーズ",c.series);
   add("身長",promptHeight(c));
-  addFormat(recipe(s),add);
+  const f=recipe(s);
+  addFormat(f,add);
   add("世界観",w.label+"　"+w.prompt);
   if(stage){
     const stockStage=SEED.stages.find(t=>t.id===stage.id);
-    const content=stockStage?.body===stage.body&&recipe(s).age==="原作年齢"
+    const content=stockStage?.body===stage.body&&f.age==="原作年齢"
       ?stage.body.replace("成人設定を保ち、","年齢を変えず、必要なら見学などで参加させ、"):stage.body;
     add("舞台・"+stage.title,content);
   }
@@ -145,7 +151,7 @@ function compose(s){
   if(Object.hasOwn(openIdeas,d.extra))add("発想の方向",openIdeas[d.extra]);
   add("物語に織り込むひとひねり",d.twist);add("補助シチュ",d.sub);add("夢主設定",p.common);add("作品別の夢主設定・"+c.work,p.work);
   for(const n of notesFor(s))add((n.char?"キャラカルテ":"補足設定")+"・"+n.title,n.body);
-  add("文章の好み",d.recipe?.style??s.style);add("今回だけの追加指定",d.free);add("越えない一線・本文で避ける要素",s.avoid);
+  add("文章の好み",f.style??s.style);add("執筆の補足",f.direction);add("今回だけの追加指定",d.free);add("越えない一線・本文で避ける要素",unique([s.avoid,f.exclude].filter(Boolean)).join("\n"));
   const conditions=chunks.join("\n\n");
   const plain="Markdownの見出し（#）、太字（**）、箇条書き、水平線、コードブロックは使わないでください。";
   let base=s.base;
@@ -165,7 +171,7 @@ function compose(s){
   return [prompt,assists[s.model]].filter(Boolean).join("\n\n").trim();
 }
 function snapshot(s,d=s.draft){
-  return {draft:copy(d),profile:copy(profiles(s,d)),format:{...(d.recipe||s.format),style:d.recipe?.style??s.style},world:s.world,stage:s.stage,locks:copy(s.locks),character:copy(findChar(s,d)),time:Date.now()};
+  return {draft:copy(d),profile:copy(profiles(s,d)),format:copy(recipe(s,d)),world:s.world,stage:s.stage,locks:copy(s.locks),character:copy(findChar(s,d)),time:Date.now()};
 }
 // Published snapshots are immutable. Resolve a merged ID only when reusing it.
 const removedIds=new Set(CAST_V3.removed);
@@ -179,13 +185,12 @@ function restore(s,snap){
   if(!canRestore(s,snap))throw Error("この条件に対応するキャラは登録されていません");
   d.character=replacement(d.character);
   if(!findChar(s,d))s.cast.push({tags:[],...copy(snap.character)});
-  if(snap.format){
-    if(JSON.stringify(snap.format)===JSON.stringify({...s.format,style:s.style}))delete d.recipe;
-    else d.recipe=copy(snap.format);
-  }
+  delete d.preset;
+  delete d.recipe;
   checkTwist(d);
   s.draft=d;s.stage=snap.stage||"";s.locks=copy(snap.locks);
   s.world=stageOf(s)?.worldMode||snap.world;
+  if(snap.format&&JSON.stringify(snap.format)!==JSON.stringify(recipe(s)))d.recipe=copy(snap.format);
   if(snap.profile&&JSON.stringify(profiles(s))!==JSON.stringify(snap.profile))d.personal=copy(snap.profile);
 }
 // Apply only this release's changes once, including to pre-revision-2 backups.
@@ -212,12 +217,12 @@ function refreshCast(s){
     if(c&&!s.cast.some(x=>x.id===id||x.work===c.work&&x.name===c.name))s.cast.push(copy(c));
   }
   // Never broaden a deleted character's personal settings to the entire cast.
-  for(const item of [...s.notes,...s.personas])if(item.char)item.char=replacement(item.char);
+  for(const item of [...s.notes,...s.personas,...s.presets])if(item.char)item.char=replacement(item.char);
   s.draft.character=replacement(s.draft.character);
   if(!findChar(s)){
     const fallback=s.cast.find(c=>c.id===openingDraft.character&&!c.archived)??s.cast.find(c=>!c.archived)??s.cast[0];
     s.draft.character=fallback.id;
-    delete s.draft.personal;
+    resetCharacterSettings(s.draft);
     s.locks.character=false;
   }
   s.castRevision=castRevision;
@@ -277,21 +282,25 @@ function validate(s){
     !s.stages.every(t=>t&&str(t.title)&&str(t.body)&&Object.hasOwn(SEED.worlds,t.worldMode))||
     !s.notes.every(n=>n&&str(n.title)&&str(n.body))||
     !s.templates.every(t=>str(t?.base))||!s.history.every(validSnap)||!s.books.every(b=>str(b?.name)&&str(b.body)&&str(b.prompt)&&validSnap(b.snap)))fail();
-  s.personas??=[];s.defaultPersona??="";s.prefs??={};s.avoid??="";
+  s.presets??=[];s.personas??=[];s.defaultPersona??="";s.prefs??={};s.avoid??="";
   const record=v=>v&&typeof v==="object"&&!Array.isArray(v);
   if(!str(s.avoid)||!str(s.defaultPersona)||!Array.isArray(s.personas)||
     new Set(s.personas.map(p=>p.id)).size!==s.personas.length||
     !s.personas.every(p=>p&&str(p.id)&&p.id&&str(p.name)&&str(p.body)&&typeof p.auto==="boolean"&&
-      ["char","work","world","stage"].every(k=>str(p[k])))||
+      ["char","work","world","stage"].every(k=>str(p[k]))&&str(p.series??"")&&(!p.series||p.work))||
     !record(s.prefs)||!Object.entries(s.prefs).every(([k,map])=>fields.includes(k)&&record(map)&&Object.values(map).every(v=>["fav","rest"].includes(v))))fail();
+  if(!Array.isArray(s.presets)||!s.presets.every(validPreset)||
+    new Set(s.presets.map(p=>p.id)).size!==s.presets.length||
+    s.presets.some(p=>p.persona&&!s.personas.some(x=>x.id===p.persona)))fail();
   if(s.format==null){
     const stock=stockPools();
     for(const k of ["relationship","extra"])if(JSON.stringify(s.pools[k])===JSON.stringify(SEED.pools[k]))s.pools[k]=stock[k];
     s.format=defaults();
   }
   for(const x of [s,...s.history,...s.books.map(b=>b.snap)]){
+    if(!str(x.draft.preset??""))fail();
     if(x.profile&&(!str(x.profile.common)||!str(x.profile.work)))fail();
-    for(const f of [x.format,x.draft.recipe])if(f!=null&&(!validFormat(f)||!str(f.style??"")))fail();
+    for(const f of [x.format,x.draft.recipe])if(f!=null&&(!validFormat(f)||!["style","direction","exclude"].every(k=>str(f[k]??""))))fail();
   }
   checkTwist(s.draft);
   if(s.promptRevision!==promptRevision){

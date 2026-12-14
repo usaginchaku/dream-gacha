@@ -493,3 +493,75 @@ test("長い所属名を省くときも正式な作品名を表示し、コピ�
   assert.ok(prompt.includes(c.work)&&prompt.includes(c.series));
   assert.equal(compose(s),prompt);
 });
+
+function seriesSetup(){
+  const s=initial(),work="ジョジョの奇妙な冒険";
+  s.draft.character="jojo-p3-kakyoin";
+  s.style="共通の古語指定";s.avoid="全体の禁止事項";
+  s.personas=[{id:"a",auto:false,work:"",char:"",world:"",stage:"",name:"旅人",body:"旅の記者"},
+    {id:"b",auto:true,work,series:"9部",char:"",world:"",stage:"",name:"島",body:"島の住人"}];
+  s.presets=[
+    {id:"all",auto:true,work,name:"全体",size:"長め",voice:"会話中心"},
+    {id:"old",auto:true,work,series:"3部",name:"旅",voice:"文学的",persona:"a",exclude:"旅先の禁止事項"},
+    {id:"new",auto:true,work,series:"9部",name:"島",voice:"文学的（現代語）",style:"",direction:"波の音を拾う"},
+    {id:"one",auto:true,char:"jojo-p9-jodio-joestar",name:"本人",pov:"キャラクター視点・一人称"}
+  ];
+  return validate(s);
+}
+test("3部から9部へ個別抽選。項目別に継承し文体・夢主・補足を混ぜない",()=>{
+  const s=seriesSetup(),before=compose(s);
+  assert.match(before,/やや古風で品/);
+  assert.match(before,/全体の禁止事項\n旅先の禁止事項/);
+  assert.match(before,/旅の記者/);assert.match(before,/共通の古語指定/);
+  s.cast.forEach(c=>c.archived=c.id!=="jojo-p9-jodio-joestar");
+  s.draft=draw(s,"character")[0];
+  const after=compose(s);
+  for(const text of ["文学的（現代語）","島の住人","波の音を拾う","全体の禁止事項","選択キャラ本人の一人称","約6,000〜9,000字"])assert.equal(after.split(text).length,2,text);
+  assert.doesNotMatch(after,/やや古風で品|旅の記者|共通の古語指定|旅先の禁止事項|会話中心/);
+  assert.equal(s.style,"共通の古語指定");assert.equal(s.format.voice,"おまかせ");
+  findChar(s).work="別の作品";
+  assert.doesNotMatch(compose(s),/島の住人|文学的（現代語）|波の音を拾う/);
+});
+test("3連の各候補で部を解決し履歴・本棚・JSON復元後も保存時の文章を再現",()=>{
+  const s=seriesSetup();
+  const ids=["jojo-p9-jodio-joestar","jojo-p3-jotaro","jojo-caesar"];
+  s.cast.forEach(c=>c.archived=!ids.includes(c.id));
+  const group=draw(s,null,3);
+  assert.deepEqual(new Set(group.map(d=>d.character)),new Set(ids));
+  for(const d of group){
+    const snap=snapshot(s,d),prompt=compose({...s,draft:d});
+    assert.equal(snap.format.voice,{"3部":"文学的","2部":"会話中心","9部":"文学的（現代語）"}[snap.character.series]);
+    s.books.push({id:d.character,name:"保存",body:"",prompt,snap});
+  }
+  s.history=[snapshot(s)];
+  const t=validateImport(JSON.parse(JSON.stringify(s)));
+  assert.deepEqual(t.presets,s.presets);
+  t.presets=[];t.personas=[];
+  for(const b of t.books){restore(t,b.snap);assert.equal(compose(t),b.prompt)}
+  restore(t,t.history[0]);assert.equal(compose(t),compose(s));
+  t.draft=draw(t,"character")[0];assert.doesNotMatch(compose(t),/やや古風で品|旅の記者/);
+});
+test("手動プリセットと今回の夢主、固定、次回の自動復帰",()=>{
+  const s=seriesSetup();
+  s.presets.push({id:"manual",name:"手動",auto:false,persona:"b",voice:"カスタム",voiceText:"手紙の文体"});
+  s.draft.preset="manual";s.locks.character=true;
+  assert.match(compose(s),/島の住人/);
+  s.draft.personal={common:"今回の夢主",work:""};
+  s.draft=draw(s,"mood")[0];
+  assert.match(compose(s),/手紙の文体/);assert.match(compose(s),/今回の夢主/);
+  assert.doesNotMatch(compose(s),/島の住人|旅の記者/);
+  s.draft=draw(s)[0];
+  assert.match(compose(s),/やや古風で品/);assert.doesNotMatch(compose(s),/手紙の文体/);
+});
+test("舞台・世界観・同順位の優先順、旧データと破損バックアップ",()=>{
+  const s=seriesSetup(),p=s.presets[1];
+  s.presets.push({...p,id:"last",voice:"映画的"},{...p,id:"stage",world:"modern",stage:s.stages[0].id,voice:"ライトノベル風"});
+  assert.match(compose(s),/やや古風で品/);
+  s.world="modern";assert.doesNotMatch(compose(s),/ライトノベル風/);
+  s.stage=s.stages[0].id;assert.match(compose(s),/ライトノベル風/);
+  for(const bad of [{id:"all"},{voice:"カスタム"},{work:""},{persona:"missing"},{style:1}]){
+    const t=structuredClone(s);Object.assign(t.presets[1],bad);assert.throws(()=>validateImport(t));
+  }
+  const old=initial(),before=compose(old);delete old.presets;
+  assert.equal(compose(validateImport(old)),before);assert.deepEqual(old.presets,[]);
+});

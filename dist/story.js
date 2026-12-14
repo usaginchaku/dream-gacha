@@ -9,12 +9,54 @@ const standardBase=SEED.base.replace("Ver.0.2.2","Ver.0.2.3")
 const assists={generic:"",gemini:"要約に切り替えず、結末まで完成稿を書いてください。",chatgpt:"確認の過程は出力せず、完成稿を提示してください。",claude:"指定の出力形式を守り、解説を添えずに仕上げてください。",muse:"挨拶を省き、指定された語り口で完成稿を返してください。"};
 const formats={
   age:["年齢",{"原作年齢":"原作での年齢を尊重し、未成年には官能的な描写を用いず心情と関係性の変化のみを描く。","全員成人AU":"全員が18歳以上の成人であるAU。原作で未成年の人物も成人後の姿で描く。原作の年齢に依存する設定は整合させ、描写上限は守る。"}],
-  voice:["文体",{"おまかせ":"場面と人物から語りの温度とリズムを選ぶ。","スタンダード":"読みやすい自然な現代語で会話、動作、内面をバランスよく描く。","文学的":"やや古風で品のある語彙、情緒と余韻のある密度の高い散文。繊細な知覚と生活の細部を拾い、感情を自覚するまでの連想や遠回り、身体や仕草に現れるまでの時間を描く。読者自身が感情を発見できる余白を残す。","ライトノベル風":"視点人物の個性的な内語とテンポのよい掛け合いで場面を動かす。","心理描写重視":"相反する欲求や言い訳が選択に至るまでを内側から辿る。","映画的":"光と音、位置関係、表情の変化や場面の切り替えで心情を映す。","会話中心":"言い淀みや話題の逸れ方に距離感をにじませ、対話で展開を作る。","夢小説らしい甘さ":"自分だけに向けられた気遣いや呼び方を通して、ときめきと親密さを味わわせる。"}],
+  voice:["文体",{"おまかせ":"場面と人物から語りの温度とリズムを選ぶ。","スタンダード":"読みやすい自然な現代語で会話、動作、内面をバランスよく描く。","文学的":"やや古風で品のある語彙、情緒と余韻のある密度の高い散文。繊細な知覚と生活の細部を拾い、感情を自覚するまでの連想や遠回り、身体や仕草に現れるまでの時間を描く。読者自身が感情を発見できる余白を残す。","文学的（現代語）":"地の文は今の生活に馴染む現代語で、具体的な知覚と連想を重ねた密度のある散文に。感情を自覚するまでの遠回りと余韻を残す。古めかしい言い回しは避け、台詞は原作や夢主の口調に従う。","ライトノベル風":"視点人物の個性的な内語とテンポのよい掛け合いで場面を動かす。","心理描写重視":"相反する欲求や言い訳が選択に至るまでを内側から辿る。","映画的":"光と音、位置関係、表情の変化や場面の切り替えで心情を映す。","会話中心":"言い淀みや話題の逸れ方に距離感をにじませ、対話で展開を作る。","夢小説らしい甘さ":"自分だけに向けられた気遣いや呼び方を通して、ときめきと親密さを味わわせる。"}],
   size:["分量",{"おまかせ":"出来事の規模に合う短編の長さを選ぶ。","掌編":"約600〜1,200字","短め":"約1,500〜2,500字","標準":"約3,000〜5,000字","長め":"約6,000〜9,000字"}],
   pov:["視点",{"おまかせ":"物語に合う視点人物と人称を選び、一貫させる。","夢主視点・三人称":"夢主に限定した三人称","夢主視点・一人称":"夢主の一人称","キャラクター視点・三人称":"選択キャラに限定した三人称","キャラクター視点・一人称":"選択キャラ本人の一人称"}]
 };
 const defaults=()=>({age:"原作年齢",voice:"おまかせ",size:"おまかせ",pov:"夢主視点・三人称"});
-const recipe=s=>s.draft.recipe||s.format;
+// Same names in different works must never share a series rule.
+const presetFields=["voice","size","pov"];
+const scopeKeys=["work","series","char","world","stage"];
+function scopeRank(p,scope){
+  if(scopeKeys.some(k=>p[k]&&p[k]!==scope[k]))return 0;
+  return (p.char?32:0)+(p.series?16:0)+(p.work?8:0)+(p.stage?2:0)+(p.world?1:0);
+}
+function scopeOf(s,d){
+  const c=findChar(s,d);
+  return {work:c?.work,series:c?.series,char:c?.id,world:s.world,stage:s.stage};
+}
+function matchingPresets(s,d=s.draft){
+  const scope=scopeOf(s,d);
+  const list=s.presets.filter(p=>p.auto&&scopeRank(p,scope))
+    .sort((a,b)=>scopeRank(b,scope)-scopeRank(a,scope));
+  const once=s.presets.find(p=>p.id===d.preset);
+  return once?[once,...list.filter(p=>p!==once)]:list;
+}
+// Resolve independently so a character POV does not erase a series voice.
+function recipe(s,d=s.draft){
+  if(d.recipe)return d.recipe;
+  const f={...s.format,style:s.style};
+  const list=matchingPresets(s,d);
+  for(const k of presetFields){
+    const p=list.find(p=>p[k]);
+    if(p){f[k]=p[k];f[k+"Text"]=p[k+"Text"]||""}
+  }
+  for(const k of ["style","direction","exclude"]){
+    const p=list.find(p=>p[k]!=null);
+    if(p)f[k]=p[k];
+  }
+  return f;
+}
+function validPreset(p){
+  return p&&typeof p.id==="string"&&p.id.trim()&&typeof p.name==="string"&&p.name.trim()&&
+    typeof p.auto==="boolean"&&(!p.auto||scopeKeys.some(k=>p[k]))&&(!p.series||p.work)&&
+    [...scopeKeys,"persona","style","direction","exclude",...presetFields.flatMap(k=>[k,k+"Text"])].every(k=>p[k]===undefined||typeof p[k]==="string")&&
+    presetFields.every(k=>!p[k]||Object.hasOwn(formats[k][1],p[k])||p[k]==="カスタム"&&p[k+"Text"]?.trim());
+}
+function resetCharacterSettings(d){
+  delete d.personal;delete d.recipe;delete d.preset;
+}
+
 function validFormat(f){
   return f&&Object.entries(formats).every(([k,[,items]])=>
     (Object.hasOwn(items,f[k])||k!=="age"&&f[k]==="カスタム"&&f[k+"Text"]?.trim())&&
