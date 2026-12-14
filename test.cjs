@@ -350,3 +350,32 @@ test("目印が重複しても条件は一度だけ。置換記号を含む自�
   assert.equal(t.split("【キャラ】").length,2);
   assert.ok(t.includes(s.draft.free));assert.doesNotMatch(t,/ここに今回の条件/);
 });
+const {linePlan}=new Function(readFileSync(__dirname+'/dist/lines.js','utf8')+';return {linePlan}')();
+test("長い名前は中黒や括弧を優先。登録名と候補の全文を保持する",()=>{
+  const s=initial();
+  const split=(t,w,name)=>linePlan(t,i=>i,w,name).lines;
+  assert.deepEqual(split("ジョセフ・ジョースター（2部）",10,true),["ジョセフ・","ジョースター（2部）"]);
+  for(const width of [9,11,16]){
+    for(const [name,items] of [[true,s.cast.map(c=>c.name)],[false,Object.values(s.pools).flat()]]){
+      for(const text of items){
+        const lines=split(text,width,name);
+        assert.equal(lines.join(""),text);
+        for(const line of lines){
+          assert.ok(line.length<=width);
+          assert.doesNotMatch(line,/^[、。・）ー]|（$/);
+        }
+      }
+    }
+  }
+});
+test("助詞や活用語尾を取り残さず、文字のまとまりを保つ",()=>{
+  for(const width of [9,10,11]){
+    for(const [text,lines] of [
+      ["甘く危険な駆け引きが続く",["甘く危険な","駆け引きが続く"]],
+      ["軽口を言い合える対等な二人",["軽口を言い合える","対等な二人"]],
+      ["友人に二人きりになるよう仕組まれる",["友人に二人きりに","なるよう仕組まれる"]]
+    ])assert.deepEqual(linePlan(text,i=>i,width).lines,lines);
+  }
+  const emoji="🌙👩‍🎨";
+  assert.deepEqual(linePlan(emoji,i=>i,2).lines,["🌙","👩‍🎨"]);
+});

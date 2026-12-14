@@ -129,7 +129,7 @@ function render(changed=[]){
     const mark=icon(["user","heart","scene","moon","spark"][i]);
     const color=["#e0baff","#ffb5d0","#9ccfff","#ffdb96","#99e6df"][i];
     return '<div class="row '+(lock?"fixed":"")+'" style="--color:'+color+'">'+
-      '<button data-act="pick" data-id="'+k+'" class="rowEdit" title="'+t+'を編集">'+
+      '<button data-act="pick" data-id="'+k+'" class="rowEdit" aria-label="'+esc(t+" "+(i?s.draft[k]||"指定なし":nameOf(c)+" "+shortWork(c)))+'" title="'+t+'を編集">'+
       '<span class="medal">'+mark+'</span><span class="sr">'+t+' </span>'+
       '<span class="value '+(changed.includes(k)?"rolled":"")+'">'+content+'</span>'+icon("right")+'</button>'+
       '<div class="rowtools">'+ib("lock",t+(lock?"の固定を解除":"を固定"),lock?"lock":"unlock",k,lock)+
@@ -695,14 +695,7 @@ Object.assign(actions,{
 function shortWork(c){
   return c?.series?.length>12?c.work:workOf(c);
 }
-function fitConditions(){
-  for(const node of document.querySelectorAll(".condition")){
-    const row=node.closest(".row");
-    const line=parseFloat(getComputedStyle(node).lineHeight);
-    const n=Math.max(1,Math.floor((row.clientHeight-4)/line));
-    if(node.style.webkitLineClamp!==String(n))node.style.webkitLineClamp=n;
-  }
-}
 const resizeRows=new ResizeObserver(fitConditions);
 resizeRows.observe($("#rows"));
+document.fonts?.ready.then(fitConditions);
 init();

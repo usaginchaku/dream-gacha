@@ -96,16 +96,18 @@ main button{min-height:44px}
 .options button.custom,.tools button.attention{position:relative}
 .options button.custom:after,.tools button.attention:after{content:"";position:absolute;top:2px;right:2px;width:8px;height:8px;border-radius:50%;background:var(--gold)}
 #world:empty{width:4em}
-#rows{display:grid;grid-template-rows:repeat(5,minmax(0,1fr));border-radius:24px;background:linear-gradient(125deg,#292858,#191b41 88%);border:1px solid #c7c5ff40;padding:0 18px 0 23px;box-shadow:0 16px 52px #06082433}
+#rows{display:grid;overflow-y:auto;overflow-x:hidden;grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(5,minmax(0,1fr));border-radius:24px;background:linear-gradient(125deg,#292858,#191b41 88%);border:1px solid #c7c5ff40;padding:0 18px 0 23px;box-shadow:0 16px 52px #06082433}
 .row{min-height:0;min-width:0;gap:8px}
 .row+.row{border-top:1px solid #bab8fc31}
 .rowEdit{flex:1;min-width:0;align-self:stretch;min-height:0;padding:0 2px;gap:14px;white-space:normal;text-align:left;justify-content:flex-start;border:0}
 .medal{display:grid;place-items:center;flex-shrink:0;width:40px;height:40px;font-size:1.1rem;border-radius:50%;background:color-mix(in srgb,var(--color) 10%,transparent);color:var(--color)}
 .value{flex:1;min-width:0;text-align:left;font-size:1.1rem;letter-spacing:.02em}
-.value strong,.value small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.value strong{font:600 1.42rem/1.4 var(--serif);letter-spacing:.05em}
+.value small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.value strong{display:block;white-space:normal;overflow-wrap:anywhere;line-break:strict}
+.value .measuring{display:block;white-space:nowrap;overflow:hidden;text-overflow:clip}
+.value strong{font:600 1.42rem/1.26 var(--serif);letter-spacing:.02em}
 .value small{margin-top:2px;line-height:1.35}
-.condition{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.48;overflow-wrap:anywhere;white-space:normal}
+.condition{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.4;overflow-wrap:anywhere;white-space:normal;line-break:strict}
 .rowEdit>.ic{width:16px;color:#ccc2f39c}
 .rowEdit:hover>.ic{color:var(--ink)}
 .rowtools{gap:5px}
