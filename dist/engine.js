@@ -8,11 +8,13 @@ const id=()=>crypto.randomUUID();
 const defaultFilter=()=>({work:"",series:"",tag:"",favorites:false,min:"",max:"",categories:{}});
 const promptRevision="0.2.2";
 const conditionMark="{{ここにキャラクター・作品・関係性・シチュエーション・雰囲気・追加条件・夢主設定などを挿入}}";
+const openingDraft={character:"pack-9c9b4c3a7445ca",relationship:"両片想い",situation:"夕立に降られ、軒先で肩を寄せて雨宿りする",mood:"じれったい",extra:"手や指先の接触を印象的に描く",free:"",sub:""};
 const initial=()=>({
+  openingRevision:2,
   promptRevision,
   castRevision:2,cast:copy(CAST),pools:copy(SEED.pools),world:"canon",stage:"",stages:copy(SEED.stages),
   hero:SEED.hero,byWork:copy(SEED.byWork),base:SEED.base,model:"generic",wrap:false,style:"",
-  draft:{character:"jojo-p3-kakyoin",relationship:"両片想い",situation:"夕立に降られ、軒先で肩を寄せて雨宿りする",mood:"じれったい",extra:"手や指先の接触を印象的に描く",free:"",sub:""},
+  draft:{...openingDraft},
   locks:{},filter:defaultFilter(),notes:[],history:[],books:[],templates:[]
 });
 const findChar=(s,d=s.draft)=>s.cast.find(c=>c.id===d.character);
@@ -201,4 +203,16 @@ function validate(s){
   }
   compose(s);
   return refreshCast(s);
+}
+
+// Only upgrade the untouched opening example on startup, never on explicit import.
+function updateOpening(s){
+  if(s.openingRevision>=2)return false;
+  s.openingRevision=2;
+  if(s.draft.character!=="jojo-p3-kakyoin"||s.history.length||s.books.length||
+    s.world!=="canon"||s.stage||s.draft.personal||s.draft.twist||Object.values(s.locks).some(Boolean)||
+    findChar(s)?.favorite||!fields.every(k=>s.draft[k]===openingDraft[k])||s.draft.sub||s.draft.free)return true;
+  const next=findChar(s,openingDraft);
+  if(next&&!next.archived&&next.name==="三日月宗近")s.draft.character=next.id;
+  return true;
 }

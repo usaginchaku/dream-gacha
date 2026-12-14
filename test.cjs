@@ -2,8 +2,8 @@ const {readFileSync} = require('node:fs');
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
 const source = ['cast','seed','engine','twists'].map(file => readFileSync(__dirname+'/dist/'+file+'.js','utf8')).join('\n');
-const {initial,validate,validateImport,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate} =
-  new Function(source+'\nreturn {initial,validate,validateImport,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate}')();
+const {initial,updateOpening,validate,validateImport,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate} =
+  new Function(source+'\nreturn {initial,updateOpening,validate,validateImport,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate}')();
 test('キャラ・舞台・候補',()=>{
   const s=validate(initial());
   assert.equal(new Set(s.cast.map(c=>c.id)).size,1303);
@@ -40,6 +40,7 @@ test('作品・身長の絞り込み、単独抽選、空の抽選範囲',()=>{
 });
 test('固定文・出力先・作品別設定・カルテの分離',()=>{
   const s=initial();
+  s.draft.character='jojo-p3-kakyoin';
   s.model='chatgpt';s.wrap=true;
   s.notes=[{char:s.draft.character,enabled:true,title:'一人称',body:'登場メモ'},{char:'another',enabled:true,body:'別キャラのメモ'},{char:s.draft.character,world:'modern',enabled:true,body:'現パロメモ'}];
   const t=compose(s);
@@ -230,4 +231,18 @@ test('フォームの誤閉じ防止と、保存失敗時の操作復帰',async(
   field.value="最初";const pending=api.persistReplacement({});
   assert.equal(api.canDismiss(),false);await assert.rejects(pending,/保存失敗/);
   assert.equal(api.canDismiss(),true);
+});
+test('初回と未変更の旧サンプルは三日月宗近。選択済み・固定・編集済みは維持',()=>{
+  const s=initial();
+  assert.equal(findChar(s).name,'三日月宗近');
+  assert.equal(findChar(s).work,'刀剣乱舞ONLINE');
+  assert.match(compose(s),/【キャラ】\n三日月宗近\n/);
+  assert.match(compose(s),/成人女性の審神者/);
+  assert.doesNotMatch(compose(s),/ジョジョ|花京院/);
+  const old=()=>{const x=initial();delete x.openingRevision;x.draft.character='jojo-p3-kakyoin';return x};
+  const a=old();assert.ok(updateOpening(a));assert.equal(a.draft.character,s.draft.character);
+  a.draft.character='jojo-p3-kakyoin';assert.equal(updateOpening(a),false);
+  for(const change of [x=>x.locks.character=true,x=>x.history.push(snapshot(x)),x=>x.draft.free='追記',x=>x.draft.character=x.cast[0].id]){
+    const x=old();change(x);const d=structuredClone(x.draft);updateOpening(x);assert.deepEqual(x.draft,d);
+  }
 });

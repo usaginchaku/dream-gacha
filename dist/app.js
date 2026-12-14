@@ -221,7 +221,7 @@ async function init(){
     const migrateData=data&&(data.castRevision!==2||data.promptRevision!==promptRevision);
     s=validate(data||initial());
     storageReady=true;
-    if(migrateData)storeState().catch(e=>message(e.message));
+    if(updateOpening(s)||migrateData)storeState().catch(e=>message(e.message));
   }
   catch(err){s=initial();storageReady=false;message("保存データを開けないため一時モードで起動しました")}
   loading=false;document.querySelector("main").inert=false;render();
@@ -563,6 +563,7 @@ function backup(){
       const data=JSON.parse(raw);
       const next=data.schema==="yume-gacha.starlit"&&data.version===1?data.data:data.schema==="dream-gacha.full-backup"&&data.version===4?migrate(data.data):null;
       context.next=validateImport(next);
+      context.next.openingRevision=2;
       $("#info").innerHTML='<p class="warning">現在のデータをキャラ'+next.cast.length+'人、本棚'+next.books.length+'件のデータで置き換えます。必要なら先に書き出してください。</p>';
       $("#actions").innerHTML=main("import","置き換えて読み込む");
     }catch{if(dlg.open&&e.target===$("#file")&&ticket===selection)$("#info").innerHTML=hint("ファイルを読み込めません。形式とバージョンを確認してください。")}
