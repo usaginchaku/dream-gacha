@@ -1,0 +1,555 @@
+"use strict";
+// WebKit may ignore the viewport limits. Cancel pinch gestures only on touch devices.
+if(navigator.maxTouchPoints>1){
+  const stopPinch=e=>{
+    if(e.cancelable && (!e.touches || e.touches.length>1))e.preventDefault();
+  };
+  for(const type of ["gesturestart","gesturechange","touchstart","touchmove"]){
+    document.addEventListener(type,stopPinch,{passive:false,capture:true});
+  }
+}
+const icons={
+more:"M4 11a1 1 0 1 1 0 2 1 1 0 1 1 0-2Zm8 0a1 1 0 1 1 0 2 1 1 0 1 1 0-2Zm8 0a1 1 0 1 1 0 2 1 1 0 1 1 0-2Z",
+eye:"M2 12Q12-4 22 12 12 28 2 12ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z",
+wand:"M3 18 16 5l3 3L6 21zM12 9l3 3M6 2v6M3 5h6M19 14v6m-3-3h6",
+spark:"M10 3Q10.8 11.2 18 12Q10.8 13 10 21Q9 13 2 12Q9 11 10 3ZM19 2v6m-3-3h6M19 16v5m-2.5-2.5h5",
+user:"M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2c0-7 16-7 16 0v2",
+users:"M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM2 21v-2c0-7 15-7 15 0v2M17 3q6 4 0 8M19 15q4 1 3 6",
+book:"M12 6Q8 3 2 5v15q6-2 10 1 4-3 10-1V5q-6-2-10 1v15",
+gear:"M10 2h4l.6 2.6 2.3 1.2 2.6-.8 2 3.5-2 2v3l2 2-2 3.5-2.6-.8-2.3 1.2L14 22h-4l-.6-2.6-2.3-1.2-2.6.8-2-3.5 2-2v-3l-2-2 2-3.5 2.6.8 2.3-1.2ZM16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
+down:"m6 9 6 6 6-6",right:"m9 6 6 6-6 6",back:"m15 6-6 6 6 6",close:"m6 6 12 12M6 18 18 6",
+globe:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20M12 2c-6 5-6 15 0 20 6-5 6-15 0-20Z",
+filter:"M3 6h3m4 0h11M3 18h3m4 0h11M3 12h11m4 0h3M10 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm8 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Zm-8 6a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",
+cards:"M7 7h14v14H7zM3 16V3h13M14 10v8m-4-4h8",
+history:"M3 4v6h6M3 10a9 9 0 1 1 1 7M12 7v5l3 2",
+bookmark:"M6 3h12v18l-6-4-6 4Z",heart:"M12 21C-6 10 5-2 12 7 19-2 30 10 12 21Z",
+scene:"M3 4h18v16H3zM3 17l5-5 4 4 3-3 6 6M17 9a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z",
+moon:"M20.8 15A9.5 9.5 0 0 1 9 3a9.5 9.5 0 1 0 11.8 12ZM17 3v7m-3.5-3.5h7",
+pen:"m4 16-1 5 5-1L21 7l-4-4ZM14 6l4 4",lock:"M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3M12 15v2",
+unlock:"M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0M12 15v2",
+roll:"M20 5v6h-6M4 19v-6h6M20 11A8 8 0 0 0 5 8m-1 5a8 8 0 0 0 15 3",
+copy:"M9 8h12v13H9zM15 5V3H3v13h3",file:"M5 2h9l5 5v15H5zM14 2v6h5M9 12h6M9 16h6",
+check:"m4 12 5 5L20 6",plus:"M12 4v16M4 12h16",star:"m12 2 3 6.4 7 1-5 5 1 7-6-3.3-6 3.3 1-7-5-5 7-1Z",
+trash:"M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"
+};
+const $=s=>document.querySelector(s);
+const esc=x=>String(x??"").replace(/[<>&"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const icon=(n,fill=false)=>n?'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="'+(fill?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[n]+'"/></svg>':"";
+const btn=(a,t,i="",cls="border",v="")=>'<button data-act="'+a+'" data-id="'+esc(v)+'" class="'+cls+'">'+icon(i)+esc(t)+'</button>';
+const ib=(a,t,i,v="",on=false,disabled=false)=>'<button '+(disabled?"disabled ":"")+'data-act="'+a+'" data-id="'+esc(v)+'" aria-label="'+esc(t)+'" title="'+esc(t)+'" class="icon '+(on?"on":"")+'">'+icon(i,on&&i==="star")+'</button>';
+const entry=(a,t,sub,i="",v="")=>'<button class="entry" data-act="'+a+'" data-id="'+esc(v)+'">'+icon(i)+'<div class="grow">'+esc(t)+(sub?'<small>'+esc(sub)+'</small>':'')+'</div>'+icon("right")+'</button>';
+const area=(key,t,x="",r=3,ph="")=>'<label for="'+key+'">'+esc(t)+'</label><textarea rows="'+r+'" id="'+key+'" placeholder="'+esc(ph)+'">'+esc(x)+'</textarea>';
+const input=(key,t,val="",ph="",type="text")=>(t?'<label for="'+key+'">'+esc(t)+'</label>':'')+'<input id="'+key+'" type="'+type+'" value="'+esc(val)+'" placeholder="'+esc(ph)+'" aria-label="'+esc(t||ph)+'">';
+const opts=(pairs,x)=>pairs.map(([v,t])=>'<option value="'+esc(v)+'" '+(v===x?"selected":"")+'>'+esc(t)+'</option>').join("");
+const select=(key,t,pairs,x="")=>(t?'<label for="'+key+'">'+esc(t)+'</label>':'')+'<select id="'+key+'" aria-label="'+esc(t||key)+'">'+opts(pairs,x)+'</select>';
+const check=(key,t,on)=>'<label class="line"><input type="checkbox" id="'+key+'" '+(on?"checked":"")+'>'+esc(t)+'</label>';
+const val=k=>$("#"+k).value.trim();
+const stack=html=>'<div class="stack">'+html+'</div>';
+const hint=t=>'<p class="hint">'+esc(t)+'</p>';
+const main=(a,t,i="check",v="")=>btn(a,t,i,"mainbtn",v);
+const chip=(a,t,v,on)=>btn(a,t,"","chip"+(on?" on":""),v);
+const date=n=>new Date(n).toLocaleString("ja-JP",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
+const dlg=$("#dialog"),body=$("#body"),toast=$("#toast");
+let s,db,timer,route=[],context={},edited=null,loading=true;
+const actions={};
+document.querySelectorAll("[data-icon]").forEach(e=>e.outerHTML=icon(e.dataset.icon));
+$("#back").innerHTML=icon("back");$("#close").innerHTML=icon("close");
+function message(t){
+  (dlg.open?dlg:document.body).append(toast);
+  toast.textContent=t;toast.className="show";clearTimeout(timer);
+  timer=setTimeout(()=>toast.className="",2600);
+}
+function connect(){
+  return new Promise((resolve,reject)=>{
+    const req=indexedDB.open("yumegacha.starlit",1);
+    req.onupgradeneeded=()=>req.result.createObjectStore("data");
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>{
+      db=req.result;
+      const read=db.transaction("data").objectStore("data").get("state");
+      read.onerror=()=>reject(read.error);
+      read.onsuccess=()=>resolve(read.result);
+    };
+  });
+}
+function storeState(data=s){
+  return new Promise((resolve,reject)=>{
+    if(!db)return reject(Error("このブラウザでは保存できません。設定から書き出してください"));
+    const tx=db.transaction("data","readwrite");
+    tx.objectStore("data").put(data,"state");
+    tx.oncomplete=resolve;
+    tx.onabort=()=>reject(Error("保存できません。空き容量を確認してください"));
+  });
+}
+function commit(changed=[]){render(changed);storeState().catch(e=>message(e.message))}
+function showSaved(){
+  const button=$('.options [data-act="save"]');
+  const prompt=s.books.length?currentPrompt():null;
+  const saved=s.books.some(b=>b.prompt===prompt);
+  button.classList.toggle("saved",saved);
+  button.title=saved?"本棚に保存済み・別の記録を追加":"本棚に保存";
+  button.setAttribute("aria-label",saved?button.title:"保存");
+}
+function render(changed=[]){
+  resetCopy();
+  showSaved();
+  const locked=keys.every(k=>s.locks[k]);
+  $(".draws").classList.toggle("locked",locked);
+  for(const b of document.querySelectorAll(".draws button"))b.disabled=locked;
+  const c=findChar(s);
+  $("#world").textContent=stageOf(s)?.title||SEED.worlds[s.world].label;
+  $('[data-act="filters"]').classList.toggle("on",Object.values(s.filter).some(v=>typeof v==="object"?Object.values(v).some(Boolean):v));
+  $("#rows").innerHTML=keys.map((k,i)=>{
+    const lock=!!s.locks[k],t=labels[k];
+    const content=i?'<span class="condition">'+esc(s.draft[k]||"指定なし")+'</span>':'<strong>'+esc(nameOf(c))+'</strong><small>'+esc(shortWork(c))+'</small>';
+    const mark=icon(["user","heart","scene","moon","spark"][i]);
+    const color=["#e0baff","#ffb5d0","#9ccfff","#ffdb96","#99e6df"][i];
+    return '<div class="row '+(lock?"fixed":"")+'" style="--color:'+color+'">'+
+      '<button data-act="pick" data-id="'+k+'" class="rowEdit" title="'+t+'を編集">'+
+      '<span class="medal">'+mark+'</span><span class="sr">'+t+' </span>'+
+      '<span class="value '+(changed.includes(k)?"rolled":"")+'">'+content+'</span>'+icon("right")+'</button>'+
+      '<div class="rowtools">'+ib("lock",t+(lock?"の固定を解除":"を固定"),lock?"lock":"unlock",k,lock)+
+      ib("reroll",t+"を引き直す","roll",k,false,lock)+'</div></div>';
+  }).join("");
+  fitConditions();
+  const twist=s.draft.twist;
+  $('[data-act="twist"]').classList.toggle("on",!!twist);
+  $('.tools [data-act="extra"]').classList.toggle("on",!!(s.draft.free||s.draft.sub));
+  const preview=$('.tools [data-act="prompt"]');
+  preview.classList.toggle("attention",!!conflict());
+  preview.title=conflict()||"内容を確認";
+  $('[data-act="menu"]').classList.toggle("custom",!!(s.draft.personal||notesFor(s).length));
+}
+function menu(){
+  modal("メニュー",'<div class="menuGrid">'+
+    btn("shelf","本棚","book")+btn("manage","キャラ管理","users")+btn("settings","設定","gear")+
+    '</div><h3>今回の設定</h3>'+stack(entry("profile","夢主設定",s.draft.personal?"今回だけ変更中":"","user")+
+    entry("notes","キャラカルテ",nameOf(findChar(s)),"file")));
+}
+function conflict(){
+  return !fits(s.draft.situation,s.world)||!fits(s.draft.sub,s.world)?"世界観とシチュエーションが合わない可能性があります。変更するか、そのまま使えます。":incompatible(s.draft.relationship,s.draft.situation)?"関係性とシチュエーションの組み合わせをご確認ください。":"";
+}
+function modal(title,html,buttons="",back=null){
+  context={};route=back;
+  $("#modalTitle").textContent=title;
+  $("#back").style.display=back?"":"none";
+  body.innerHTML=html;$("#actions").innerHTML=buttons;
+  if(!dlg.open)dlg.showModal();
+  $("#close").focus({preventScroll:true});body.scrollTop=0;
+}
+dlg.addEventListener("close",showSaved);
+function close(){dlg.close();route=null}
+function back(){if(route)route();else close()}
+function finish(t){close();commit();if(t)message(t)}
+function remember(){
+  s.history.unshift(snapshot(s));s.history=s.history.slice(0,50);
+}
+function applyDraw(d){
+  const changed=keys.filter(k=>s.draft[k]!==d[k]);
+  remember();s.draft=d;close();commit(changed);
+}
+function summary(x){
+  const d=x.draft;
+  return [nameOf(x.character),d.relationship,d.mood,d.extra,d.twist].filter(Boolean).join("  ·  ");
+}
+function choices(list,isHistory){
+  modal(isHistory?"ガチャ履歴":"3連ガチャ",
+    '<div class="stack" style="margin-top:14px">'+(list.map((x,i)=>entry("useChoice",x.draft.situation||"シチュ指定なし",(isHistory?date(x.time)+"　":"")+summary(x),"spark",i)).join("")||hint("ガチャを回すと、ここに前の結果が残ります。"))+'</div>',isHistory?"":main("three","もう一度3連","roll"));
+  context.list=list;context.isHistory=isHistory;
+}
+Object.assign(actions,{
+  menu,back,close,
+  lock:k=>{
+    s.locks[k]=!s.locks[k];commit();
+    const active=$('[data-act="lock"][data-id="'+k+'"]');
+    active.focus({preventScroll:true});
+  },
+  roll:()=>applyDraw(draw(s)[0]),reroll:k=>applyDraw(draw(s,k)[0]),
+  three:()=>choices(draw(s,null,3).map(d=>snapshot(s,d)),false),history:()=>choices(s.history,true),
+  useChoice:i=>{const x=context.list[i];if(!context.isHistory)return applyDraw(x.draft);remember();restore(s,x);finish("条件を戻しました")}
+});
+document.addEventListener("click",async e=>{
+  const button=e.target.closest("[data-act]");
+  if(!button||loading)return;
+  try{await actions[button.dataset.act](button.dataset.id,button)}
+  catch(err){message(err.message);if(!(err instanceof Error))console.error(err)}
+});
+dlg.addEventListener("click",e=>{if(e.target===dlg&&!(e.clientX>=dlg.getBoundingClientRect().left&&e.clientX<=dlg.getBoundingClientRect().right&&e.clientY>=dlg.getBoundingClientRect().top&&e.clientY<=dlg.getBoundingClientRect().bottom))close()});
+async function init(){
+  document.querySelector("main").inert=true;
+  try{
+    const data=await connect();
+    const migrateData=data&&(data.castRevision!==2||data.promptRevision!==promptRevision);
+    s=validate(data||initial());
+    if(migrateData)storeState().catch(e=>message(e.message));
+  }
+  catch(err){s=initial();db=null;message("保存データを開けないため一時モードで起動しました")}
+  loading=false;document.querySelector("main").inert=false;render();
+}
+const works=()=>unique(s.cast.map(c=>c.work).filter(Boolean));
+const pairs=list=>list.map(x=>[x,x]);
+const workOptions=()=>[["","すべての作品"],...pairs(works())];
+const worldOptions=()=>Object.entries(SEED.worlds).map(([v,w])=>[v,w.label]);
+const stageOptions=()=>[["","舞台の指定なし"],...s.stages.map(t=>[t.id,t.title])];
+const normalize=x=>String(x||"").normalize("NFKC").replace(/[ァ-ヶ]/g,x=>String.fromCharCode(x.charCodeAt(0)-96)).toLowerCase();
+const matches=(text,q)=>normalize(q).split(/\s+/).every(x=>normalize(text).includes(x));
+function world(){
+  const modes=worldOptions().map(([v,t])=>{
+    const selected=v===s.world&&!s.stage;
+    return btn("setWorld",t,selected?"check":"","border"+(selected?" on":""),v);
+  });
+  modal("世界観と舞台",'<div class="worldGrid">'+modes.join("")+'</div>'+
+    select("stage","舞台",stageOptions(),s.stage)+'<div id="description"></div>',main("setStage","舞台を適用"));
+  const show=()=>{const t=s.stages.find(x=>x.id===val("stage"));$('#actions [data-act="setStage"]').disabled=!t&&!s.stage;$("#description").innerHTML=t?hint(t.body.split("\n\n")[1]||t.body):""};
+  $("#stage").onchange=show;show();
+}
+function filters(){
+  const f=s.filter;
+  modal("ガチャの絞り込み",hint("固定した項目はそのまま残ります。設定は次の抽選から適用されます。")+
+    select("work","作品",workOptions(),f.work)+select("series","部・シリーズ",[],f.series)+
+    select("tag","キャラのタグ",[["","すべて"],...pairs(unique(s.cast.flatMap(c=>c.tags)).sort())],f.tag)+
+    '<div class="line"><div class="grow">'+input("min","身長の下限（cm）",f.min,"指定なし","number")+'</div><div class="grow">'+input("max","上限（cm）",f.max,"指定なし","number")+'</div></div>'+
+    check("fav","お気に入りのキャラだけ",f.favorites)+'<div id="count" class="gold"></div><h3>カテゴリー</h3>'+
+    fields.map(k=>select(k,labels[k],[["","すべて"],...pairs(unique(s.pools[k].map(x=>category(k,x))))],f.categories[k])).join(""),
+    btn("resetFilters","リセット","roll")+main("setFilters","適用"));
+  const refresh=()=>{
+    const ff=readFilter();
+    if(context.work!==ff.work){
+      $("#series").innerHTML=opts([["","すべて"],...pairs(unique(s.cast.filter(c=>!ff.work||ff.work===c.work).map(c=>c.series).filter(Boolean)))],context.work===undefined?f.series:"");
+      context.work=ff.work;ff.series=val("series");
+    }
+    $("#count").textContent="抽選対象　"+candidates(s,"character",ff).length+"人";
+  };
+  body.querySelectorAll("input,select").forEach(e=>e.oninput=refresh);refresh();
+}
+function readFilter(){return {work:val("work"),series:val("series"),tag:val("tag"),favorites:$("#fav").checked,min:val("min"),max:val("max"),categories:Object.fromEntries(fields.map(k=>[k,val(k)]))}}
+function pick(k){
+  if(k==="character")return characters(false);
+  modal(labels[k]+"を編集",area("text","今回の内容",s.draft[k],2,"空欄で指定なし")+check("fixed","次のガチャでも固定する",s.locks[k])+
+    '<h3>候補</h3>'+input("query","","","キーワードで検索","search")+
+    '<div class="flex" id="category"></div><div class="stack" id="list"></div>',main("setValue","反映する","check",k));
+  context.k=k;context.cat=s.filter.categories[k]||"";
+  $("#query").oninput=pickList;pickList();
+}
+function pickList(){
+  const {k,cat}=context;
+  const list=s.pools[k].filter(x=>k!=="situation"||fits(x,s.world));
+  $("#category").innerHTML=[["","すべて"],...pairs(unique(list.map(x=>category(k,x))))].map(([v,t])=>chip("cat",t,v,v===cat)).join("");
+  $("#list").innerHTML=list.filter(x=>(!cat||category(k,x)===cat)&&matches(x,val("query"))).map(x=>btn("useText",x,x===s.draft[k]?"check":"","entry"+(x===s.draft[k]?" on":""),x)).join("")||hint("該当する候補がありません");
+}
+function characters(manage,prev={}){
+  modal(manage?"キャラ管理":"キャラクターを選ぶ",input("query","",prev.q||"","キャラ名・作品・タグを検索","search")+
+    '<div class="line" style="margin-top:10px">'+select("work","",workOptions(),prev.work)+'</div><div id="tabs" class="flex"></div><div id="count" class="hint"></div><div id="list"></div>',
+    manage?btn("bulk","一括変更","users")+main("editChar","キャラを追加","plus"):main("random","キャラもおまかせ","roll"));
+  context.manage=manage;context.tab=prev.tab||"active";context.limit=prev.limit||50;
+  $("#query").oninput=$("#work").onchange=()=>{context.limit=50;charList()};charList();
+  body.scrollTop=prev.y||0;
+}
+function charList(){
+  const {manage,tab,limit}=context,q=val("query"),w=val("work");
+  $("#tabs").innerHTML=Object.entries({active:"抽選対象",fav:"お気に入り",rest:"お休み"}).map(([v,t])=>chip("charTab",t,v,v===tab)).join("");
+  const list=s.cast.filter(c=>(!w||c.work===w)&&(tab==="fav"&&c.favorite&&(manage||!c.archived)||tab==="active"&&!c.archived||tab==="rest"&&c.archived)&&matches([c.name,c.work,c.series,...c.tags].join(" "),q)).sort((a,b)=>Number(b.favorite)-Number(a.favorite)||Number(a.archived)-Number(b.archived));
+  context.found=list;
+  $("#count").textContent=list.length+"人"+(manage?"":"　選択して固定");
+  $("#list").innerHTML=list.slice(0,limit).map(c=>{
+    const selected=!manage&&c.id===s.draft.character;
+    const favorite=ib("fav",c.favorite?"お気に入りを解除":"お気に入りに追加","star",c.id,c.favorite);
+    const info=esc(nameOf(c))+(c.archived&&!manage?' <small>お休み中・選ぶと復帰</small>':'')+'<small>'+esc(workOf(c))+'</small>';
+    const current=selected?' aria-current="true"':'';
+    const choose='<button class="grow"'+current+' data-act="'+(manage?"editChar":"setChar")+'" data-id="'+esc(c.id)+'">'+
+      '<div class="grow">'+info+'</div>'+(manage?"":icon(selected?"check":"right"))+'</button>';
+    const archive=manage?btn("archive",c.archived?"戻す":"休ませる","","chip"+(c.archived?" on":""),c.id):"";
+    return '<div class="listrow">'+favorite+choose+archive+'</div>';
+  }).join("")+
+    (list.length>limit?btn("more","さらに表示","down","entry"):list.length?"":tab==="active"?btn("charTab","お休み中のキャラも探す","moon","entry","rest"):hint("該当するキャラはいません。"));
+}
+function editChar(v){
+  const c=s.cast.find(c=>c.id===v)||{tags:[]},prev=context.prev||{work:val("work"),q:val("query"),tab:context.tab,limit:context.limit,y:body.scrollTop};
+  modal(v?"キャラを編集":"キャラを追加",input("charName","名前",c.name)+input("charWork","作品",c.work||prev.work)+input("charSeries","部・シリーズ",c.series)+input("charHeight","身長（cm）",c.heightCm||"","","number")+input("charTags","タグ（カンマ区切り）",c.tags.join("、"))+check("charFav","お気に入り",c.favorite)+check("charRest","お休み（抽選対象から外す）",c.archived),
+   (v?btn("charNotes","カルテ","book","border",v):"")+main("saveChar","保存する","check",v),()=>characters(true,prev));
+  context.prev=prev;
+}
+function saveChar(v){
+  const c=s.cast.find(c=>c.id===v)||{id:id()},height=Number(val("charHeight"))||null;
+  if(c.id===s.draft.character&&c.work!==val("charWork"))delete s.draft.personal;
+  if(!val("charName")||!val("charWork"))throw Error("名前と作品を入力してください");
+  if(height!==c.heightCm)Object.assign(c,{heightCm:height,heightText:height?height+"cm":"",heightStatus:"custom",heightSource:""});
+  Object.assign(c,{name:val("charName"),work:val("charWork"),series:val("charSeries"),tags:unique(val("charTags").split(/[、,，]/).map(x=>x.trim()).filter(Boolean)),favorite:$("#charFav").checked,archived:$("#charRest").checked});
+  if(!v)s.cast.unshift(c);
+  if(c.archived&&c.id===s.draft.character)s.locks.character=false;
+  commit();back();message("キャラを保存しました");
+}
+Object.assign(actions,{
+  world,setWorld:v=>{s.world=v;s.stage="";finish()},
+  setStage:()=>{s.stage=val("stage");s.world=stageOf(s)?.worldMode||s.world;finish()},
+  filters,resetFilters:()=>{s.filter=defaultFilter();finish("絞り込みを解除しました")},
+  setFilters:()=>{const f=readFilter();for(const k of keys)if(!s.locks[k]&&!candidates(s,k,f).length)throw Error(labels[k]+"の候補がありません");s.filter=f;finish("次のガチャから適用します")},
+  pick,cat:v=>{context.cat=v;pickList()},
+  useText:v=>{$("#text").value=v;actions.setValue(context.k)},
+  setValue:k=>{remember();if(k==="situation"&&s.draft[k]!==val("text"))delete s.draft.twist;s.draft[k]=val("text");s.locks[k]=$("#fixed").checked;finish()},
+  manage:()=>characters(true),charTab:v=>{context.tab=v;context.limit=50;charList()},
+  fav:v=>{const c=s.cast.find(c=>c.id===v);c.favorite=!c.favorite;commit();charList()},
+  more:()=>{context.limit+=70;charList()},
+  archive:v=>{const c=s.cast.find(c=>c.id===v);c.archived=!c.archived;if(c.archived&&v===s.draft.character)s.locks.character=false;commit();charList()},
+  bulk:()=>{const list=context.found;const prev={work:val("work"),q:val("query"),tab:context.tab};modal("抽選対象を一括変更",hint("絞り込みに該当する"+list.length+"人に適用します。")+stack(btn("batch","全員出す","users","entry","all")+btn("batch","お気に入りだけ出す","star","entry","fav")+btn("batch","全員お休み","moon","entry","rest")),"",()=>characters(true,prev));context.found=list},
+  batch:v=>{context.found.forEach(c=>c.archived=v==="rest"||v==="fav"&&!c.favorite);if(findChar(s).archived)s.locks.character=false;commit();back()},
+  editChar,saveChar,
+  random:()=>{s.locks.character=false;finish("次のガチャからキャラを抽選します")},
+  setChar:v=>{remember();if(v!==s.draft.character)delete s.draft.personal;s.draft.character=v;findChar(s).archived=false;s.locks.character=true;finish()}
+});
+function profile(standard=false,selected=findChar(s).work){
+  const p=standard?{common:s.hero,work:s.byWork[selected]||""}:profiles(s);
+  modal(standard?"標準の夢主設定":"今回の夢主設定",hint(standard?"共通設定に、選んだキャラの作品別設定が加わります。":"今回の条件だけに適用します。キャラが変わると標準に戻ります。")+
+    area("common","共通の夢主設定",p.common,6)+
+    (standard?select("work","作品",pairs(works()),selected):"")+area("personal",standard?"作品別の設定":selected,p.work,4),
+    (standard?"":btn("profileReset","標準に戻す"))+main("profileSave","保存する"),standard?settings:null);
+  context.standard=standard;context.byWork={...s.byWork};context.selected=selected;
+  if(standard)$("#work").onchange=()=>{
+    context.byWork[context.selected]=val("personal");context.selected=val("work");$("#personal").value=context.byWork[context.selected]||"";
+  };
+}
+function extra(){
+  modal("今回だけの追加指定",area("sub","補助シチュ",s.draft.sub,2,"帰り道、雨が上がったあとにもう一場面。")+
+    area("free","AIへのリクエスト",s.draft.free,6,"例　相手視点で。最後まで告白はしないでほしい。")+
+    hint("引き直しても残ります。不要になったらクリアしてください。"),
+    btn("clearExtra","クリア")+main("extraSave","反映する"));
+}
+function notes(char=s.draft.character,parent=null){
+  const c=s.cast.find(c=>c.id===char);
+  const items=s.notes.filter(n=>n.char===char||!n.char&&(!n.work||n.work===c?.work));
+  modal(nameOf(c)+"のカルテ",hint("使用中のメモは、指定した世界観や舞台に合うときだけプロンプトに入ります。")+
+  (items.map(n=>'<div class="listrow"><button class="grow" data-act="editNote" data-id="'+esc(n.id)+'">'+esc(n.title)+'<small>'+esc((n.char?"":"共通補足・")+(s.stages.find(t=>t.id===n.stage)?.title||SEED.worlds[n.world]?.label||"全世界観"))+'</small><div class="clip">'+esc(n.body)+'</div></button>'+btn("noteToggle",n.enabled?"使用中":"オフ","","chip"+(n.enabled?" on":""),n.id)+'</div>').join("")||'<div class="box" style="margin-top:16px">このキャラのメモはまだありません。<br>'+hint("一人称や呼び方、好きな台詞、恋心を隠すときの癖など、覚えてほしい解釈を書き留めておけます。")+'</div>'),
+    main("editNote","メモを追加","plus"),parent);
+  context.char=char;context.parent=parent;
+}
+function editNote(v){
+  const {char,parent}=context,n=s.notes.find(n=>n.id===v)||{char,enabled:true};
+  modal("カルテのメモ",input("title","見出し",n.title,"例　自分の解釈・好意の示し方")+area("memo","内容",n.body,6)+
+    select("scope","適用範囲",[["","すべての世界観"],...worldOptions(),...stageOptions().slice(1)],n.stage||n.world||"")+
+    check("enabled","条件が合うときに使う",n.enabled),
+    (v?btn("deleteNote","削除","trash","danger",v):"")+main("saveNote","保存する","check",v),()=>notes(char,parent));
+  context.n=n;
+}
+function currentPrompt(){
+  const base=compose(s);return edited?.base===base?edited.value:base;
+}
+function promptView(){
+  const base=compose(s),value=currentPrompt();
+  modal("プロンプトを確認",'<div class="line spread"><div class="grow">'+select("model","出力先AI",Object.entries(targets),s.model)+'</div><div class="grow">'+check("wrap","コードブロック",s.wrap)+'</div></div>'+
+    '<p class="hint" style="margin:12px 0">'+esc([nameOf(findChar(s)),stageOf(s)?.title||SEED.worlds[s.world].label,"カルテ・補足 "+notesFor(s).length+"件"].join("　/　"))+'</p>'+
+    (conflict()?'<p class="warning">'+esc(conflict())+'</p>':"")+
+    area("result","完成文（直接編集できます）",value,12)+'<div class="flex spread"><small id="length"></small>'+btn("toCondition","今回の条件を見る","down","chip")+btn("rebuild","再生成","roll","chip")+'</div>'+hint("手編集はこの条件の間だけ有効です。残したい文は本棚に保存してください。"),
+    btn("save","保存","bookmark")+main("copy","コピー","copy"));
+  const count=()=>$("#length").textContent=$("#result").value.length.toLocaleString()+"文字";
+  $("#result").oninput=()=>{edited={base,value:$("#result").value};count()};count();
+  $("#model").onchange=$("#wrap").onchange=()=>{
+    if($("#result").value!==base&&!confirm("手編集した文を置き換えて再生成しますか？")){$("#model").value=s.model;$("#wrap").checked=s.wrap;return}
+    s.model=val("model");s.wrap=$("#wrap").checked;edited=null;commit();promptView();
+  };
+}
+let copyReset;
+const copyLabel=$('.bottom [data-act="copy"]').innerHTML;
+function resetCopy(){
+  clearTimeout(copyReset);
+  const b=$('.bottom [data-act="copy"]');
+  b.innerHTML=copyLabel;
+  b.classList.remove("copied");
+}
+async function clipboard(t){
+  if(!t.trim())throw Error("コピーする文章がありません");
+  try{await navigator.clipboard.writeText(t)}
+  catch{
+    const el=document.createElement("textarea");
+    el.className="copy-buffer";el.readOnly=true;el.value=t;
+    (dlg.open?body:document.body).append(el);
+    let ok=false;
+    try{
+      el.focus({preventScroll:true});el.select();el.setSelectionRange(0,t.length);
+      ok=document.execCommand("copy");
+    }catch{/* Offer manual copy below. */}finally{el.remove()}
+    if(!ok){modal("手動でコピー",area("manual","全文を選択してコピーしてください",t,12));$("#manual").select();return}
+  }
+  if(!dlg.open){
+    const button=$('.bottom [data-act="copy"]');
+    clearTimeout(copyReset);
+    button.innerHTML=icon("check")+"完了";
+    button.classList.add("copied");
+    copyReset=setTimeout(resetCopy,1300);
+  }else message("コピーしました");
+}
+Object.assign(actions,{
+  profile:()=>profile(),standard:()=>profile(true),
+  profileReset:()=>{delete s.draft.personal;finish("標準の夢主に戻しました")},
+  profileSave:()=>{
+    if(context.standard){s.hero=val("common");s.byWork={...context.byWork,[context.selected]:val("personal")};commit();back();message("標準設定を更新しました")}
+    else{s.draft.personal={common:val("common"),work:val("personal")};finish("今回の夢主設定を反映しました")}
+  },
+  extra,extraSave:()=>{s.draft.sub=val("sub");s.draft.free=val("free");finish()},
+  clearExtra:()=>{$("#sub").value="";$("#free").value=""},
+  notes:()=>notes(),charNotes:v=>{const prev=context.prev;notes(v,()=>characters(true,prev))},
+  noteToggle:v=>{const n=s.notes.find(n=>n.id===v);n.enabled=!n.enabled;commit();notes(context.char,context.parent)},
+  editNote,saveNote:v=>{
+    if(!val("memo"))throw Error("内容を入力してください");
+    const scope=val("scope"),n=context.n;
+    Object.assign(n,{id:v||id(),title:val("title")||"メモ",body:val("memo"),enabled:$("#enabled").checked,world:Object.hasOwn(SEED.worlds,scope)?scope:"",stage:s.stages.some(t=>t.id===scope)?scope:""});
+    if(!v)s.notes.push(n);commit();back();
+  },
+  deleteNote:v=>{if(confirm("このメモを削除しますか？")){s.notes=s.notes.filter(n=>n.id!==v);commit();back()}},
+  prompt:promptView,copy:()=>clipboard(currentPrompt()),
+  rebuild:()=>{if(currentPrompt()===compose(s)||confirm("手編集を破棄して再生成しますか？")){edited=null;promptView()}},
+  toCondition:()=>{const el=$("#result"),idx=el.value.indexOf("【キャラ】");el.focus();el.setSelectionRange(Math.max(0,idx),Math.max(0,idx));const old=el.value;el.value=old.slice(0,Math.max(0,idx));const top=el.scrollHeight-el.clientHeight;el.value=old;el.scrollTop=idx<0?0:top+el.clientHeight-65;el.setSelectionRange(Math.max(0,idx),Math.max(0,idx))}
+});
+function saveBook(v=""){
+  $("#feedback").textContent="";
+  const b=s.books.find(x=>x.id===v),oldName=b?.name||nameOf(findChar(s))+" × "+(s.draft.situation||s.draft.relationship||"夢小説");
+  modal(b?"本棚の記録を編集":"本棚に保存",hint(b?"保存時のプロンプトと条件はそのまま残ります。":"条件と完成プロンプトを一緒に保存します。小説の本文はあとから追加できます。")+
+    input("title","タイトル",oldName)+area("novel","小説の本文（任意）",b?.body,7,"AIの出力をここに貼り付け")+btn("split","本文の1行目をタイトルにする","","chip")+
+    area("memo","メモ",b?.memo,2,"生成モデル、好きな場面など")+check("liked","お気に入り",b?.favorite),
+    main("saveBook","保存する","bookmark",v),b?()=>read(v):null);
+}
+function shelf(){
+  modal("本棚",input("query","","","タイトル・キャラ・本文・メモで検索","search")+
+    '<div class="flex" id="tabs"></div><div id="list" class="stack"></div>',main("save","今の条件を保存","bookmark"));
+  context.tab="all";$("#query").oninput=libraryList;libraryList();
+}
+function libraryList(){
+  const tab=context.tab;
+  $("#tabs").innerHTML=Object.entries({all:"すべて",idea:"条件",story:"小説",fav:"お気に入り"}).map(([k,v])=>chip("bookTab",v,k,tab===k)).join("");
+  const list=s.books.filter(b=>(tab==="all"||tab==="idea"&&!b.body||tab==="story"&&b.body||tab==="fav"&&b.favorite)&&matches([b.name,b.snap.character?.name,b.snap.character?.work,b.body,b.memo,b.snap.draft.situation].join(" "),val("query")));
+  $("#list").innerHTML=list.map(b=>entry("read",b.name,[date(b.snap.time),b.body?b.body.length+"字":"条件",nameOf(b.snap.character)].join("　"),b.favorite?"star":b.body?"book":"bookmark",b.id)).join("")||hint(s.books.length?"該当する記録はありません。":"ガチャ結果を保存すると、ここに並びます。");
+}
+function read(v){
+  const b=s.books.find(x=>x.id===v);
+  modal(b.body?"小説":"保存した条件",'<h3>'+esc(b.name)+'</h3>'+hint(date(b.snap.time)+"　"+workOf(b.snap.character))+
+    '<div class="flex">'+btn("save",b.body?"編集":"小説を追加","pen","chip",v)+btn("exportBook","書き出し","file","chip",v)+btn("deleteBook","削除","trash","chip danger",v)+'</div>'+
+    (b.memo?'<div class="box">'+esc(b.memo)+'</div>':"")+(b.body?'<article class="reader">'+esc(b.body)+'</article>':"")+
+    '<div class="box">'+esc(b.snap.draft.situation)+hint(summary(b.snap))+'</div><details><summary>保存時のプロンプト</summary>'+area("saved","",b.prompt,10)+'</details>',
+    btn("useBook","条件を使う","roll","border",v)+main("copyBook","プロンプトをコピー","copy",v),shelf);
+  $("#saved").readOnly=true;
+}
+function download(name,t,type="application/json"){
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([t],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+}
+Object.assign(actions,{
+  shelf,save:saveBook,read,bookTab:v=>{context.tab=v;libraryList()},
+  split:()=>{const lines=val("novel").replace(/^```[^\n]*\n([\s\S]*?)\n```$/,"$1").split("\n");if(lines.length<2)throw Error("タイトルと本文を貼り付けてください");$("#title").value=lines.shift().replace(/^#+\s*/,"");$("#novel").value=lines.join("\n").trim()},
+  saveBook:async(v,button)=>{
+    const books=s.books.slice();
+    const item={name:val("title")||"無題",body:val("novel"),memo:val("memo"),favorite:$("#liked").checked};
+    if(v){const i=books.findIndex(b=>b.id===v);books[i]={...books[i],...item}}
+    else{
+      const snap=snapshot(s);snap.draft.personal=profiles(s);
+      books.unshift({...item,id:id(),snap,prompt:currentPrompt()});
+    }
+    button.disabled=true;
+    try{
+      await storeState({...s,books});
+      s.books=books;
+      if(v){read(v);message("更新しました")}
+      else{
+        close();
+        showSaved();
+        const mark=$('.options [data-act="save"]');
+        if(!matchMedia("(prefers-reduced-motion: reduce)").matches){
+          mark.animate([{transform:"scale(1)"},{transform:"scale(1.25)"},{transform:"scale(1)"}],{duration:300});
+        }
+        $("#feedback").textContent="本棚に保存しました";
+      }
+    }finally{button.disabled=false}
+  },
+  useBook:v=>{remember();restore(s,s.books.find(b=>b.id===v).snap);edited=null;finish("条件を復元しました。カルテと固定文は現在の設定を使います")},
+  copyBook:v=>clipboard(s.books.find(b=>b.id===v).prompt),
+  deleteBook:v=>{if(confirm("この記録を削除しますか？")){s.books=s.books.filter(b=>b.id!==v);commit();shelf()}},
+  exportBook:v=>{const b=s.books.find(b=>b.id===v);download("yume-"+v+".txt",[b.name,b.body,b.memo,b.prompt].filter(Boolean).join("\n\n"),"text/plain")}
+});
+function settings(){
+  modal("設定",stack(entry("standard","夢主設定","共通・作品別のプロフィール","user")+
+    entry("writing","文章とプロンプト",targets[s.model]+" 向け・固定文・文章の好み","pen")+
+    entry("pools","ガチャ候補",fields.map(k=>labels[k]+" "+s.pools[k].length).join(" ／ "),"spark")+
+    entry("stages","舞台設定",s.stages.length+"種類の舞台を編集","globe")+
+    entry("backup","データ管理","バックアップ・旧版からの読み込み","file"))+
+    '<p class="hint" style="margin-top:18px">設定や小説はこのブラウザ内に保存します。端末の変更や閲覧データの消去前にバックアップしてください。</p>');
+}
+function writing(){
+  modal("文章とプロンプト",select("model","出力先AI",Object.entries(targets),s.model)+check("wrap","小説をコードブロックで囲む",s.wrap)+
+    area("style","文章の好み",s.style,4,"視点、長さ、好きな描写、避けたい表現など")+
+    area("base","固定プロンプト",s.base,10)+hint("第8章の {{ここにキャラクター…}} を残すと、そこに条件が入ります。目印がなければ末尾に追加します。")+
+    '<div class="flex">'+btn("defaultBase","標準 Ver."+promptRevision+" に戻す","roll","chip")+'</div>'+
+    (s.templates.length?select("version","過去の固定文",[["","過去の文を読み込む"],...s.templates.map((t,i)=>[String(i),date(t.time)+"　"+t.base.slice(0,24)])]):""),
+    main("saveWriting","保存する"),settings);
+  if($("#version"))$("#version").onchange=()=>{if(val("version"))$("#base").value=s.templates[+val("version")].base};
+}
+function pools(k="relationship"){
+  modal("ガチャ候補",'<div class="flex">'+fields.map(x=>chip("poolTab",labels[x],x,k===x)).join("")+'</div>'+hint("1行に1候補。空行と重複は保存時に取り除きます。")+
+    area("pool",labels[k],s.pools[k].join("\n"),14),btn("poolReset","標準に戻す","roll")+main("savePool","保存する"),settings);
+  context.k=k;
+}
+function stages(v=""){
+  modal("舞台設定",select("stage","舞台",[...stageOptions().slice(1),["","新しい舞台を追加"]],v||s.stages[0]?.id||"")+'<div id="stageForm"></div>',main("saveStage","保存する"),settings);
+  const update=()=>{const t=s.stages.find(t=>t.id===val("stage"));$("#stageForm").innerHTML=input("title","名前",t?.title)+select("mode","世界観",worldOptions(),t?.worldMode||"modern")+area("stageText","AIに渡す設定",t?.body,9)};
+  $("#stage").onchange=update;update();
+}
+function backup(){
+  modal("データ管理",'<h3>バックアップ</h3>'+hint("キャラ・カルテ・条件・履歴・小説を含むデータを書き出します。ファイルの扱いにご注意ください。")+
+    '<div class="flex">'+btn("export","全データを書き出す","file")+'</div><h3>データを読み込む</h3>'+
+    hint("この版のバックアップ、または旧版の完全バックアップ v4 に対応。旧版ではキャラ・候補・夢主・固定文・本棚などを取り込みます。旧版の絞り込みや版履歴は引き継ぎません。カルテと補足はオフで取り込むため適用範囲をご確認ください。")+
+    '<label class="btn" for="file">JSONファイルを選択</label><input hidden type="file" id="file" accept=".json,application/json"><div id="info"></div>',"",settings);
+  $("#file").onchange=async e=>{
+    const file=e.target.files[0];if(!file)return;
+    $("#actions").innerHTML="";
+    try{
+      const data=JSON.parse(await file.text());
+      const next=data.schema==="yume-gacha.starlit"&&data.version===1?data.data:data.schema==="dream-gacha.full-backup"&&data.version===4?migrate(data.data):null;
+      context.next=validate(next);
+      $("#info").innerHTML='<p class="warning">現在のデータをキャラ'+next.cast.length+'人、本棚'+next.books.length+'件のデータで置き換えます。必要なら先に書き出してください。</p>';
+      $("#actions").innerHTML=main("import","置き換えて読み込む");
+    }catch{$("#info").innerHTML=hint("ファイルを読み込めません。形式とバージョンを確認してください。")}
+  };
+}
+Object.assign(actions,{
+  settings,writing,defaultBase:()=>{$("#base").value=SEED.base},
+  saveWriting:()=>{
+    if(!val("base"))throw Error("固定文を入力してください");
+    if(s.base.trim()!==val("base"))s.templates=[{base:s.base,time:Date.now()},...s.templates].slice(0,10);
+    s.base=val("base");s.style=val("style");s.model=val("model");s.wrap=$("#wrap").checked;commit();back();message("保存しました")
+  },
+  pools:()=>pools(),poolTab:v=>{if($("#pool").value===s.pools[context.k].join("\n")||confirm("未保存の変更を破棄して切り替えますか？"))pools(v)},
+  poolReset:()=>{$("#pool").value=SEED.pools[context.k].join("\n")},
+  savePool:()=>{s.pools[context.k]=unique(val("pool").split("\n").map(x=>x.trim()).filter(Boolean));s.filter.categories[context.k]="";commit();back();message("候補を保存しました")},
+  stages,saveStage:()=>{
+    const t={id:val("stage")||id(),title:val("title"),body:val("stageText"),worldMode:val("mode")};
+    if(!t.title||!t.body)throw Error("名前と設定を入力してください");
+    if(val("stage"))Object.assign(s.stages.find(x=>x.id===t.id),t);else s.stages.push(t);
+    if(s.stage===t.id)s.world=t.worldMode;commit();back();message("舞台を保存しました")
+  },
+  backup,export:()=>download("yume-gacha-"+new Date().toISOString().slice(0,10)+".json",JSON.stringify({schema:"yume-gacha.starlit",version:1,data:s})),
+  import:async()=>{const data=context.next;if(!confirm("現在のデータを置き換えますか？"))return;await storeState(data);s=data;edited=null;finish("読み込みました")}
+});
+function twist(skip=[]){
+  const list=suggestions(s.draft,skip);
+  const chosen=s.draft.twist;
+  modal("物語にひとひねり",(chosen?'<div class="box gold">'+esc(chosen)+'</div>':hint(s.draft.situation||s.draft.relationship))+'<div class="stack" style="margin:16px 0">'+list.map((t,i)=>entry("useTwist",t,"",["moon","heart","spark"][i],t)).join("")+'</div>'+hint("ひとつ選ぶとプロンプトに加わります。シチュエーションを変えると外れます。"),
+    (chosen?btn("untwist","外す","close"):"")+btn("nextTwist","別の案を見る","roll"));
+  context.list=list;
+}
+Object.assign(actions,{
+  twist:()=>twist(),nextTwist:()=>twist(context.list),
+  useTwist:t=>{remember();s.draft.twist=t;finish("ひとひねりを加えました")},
+  untwist:()=>{remember();delete s.draft.twist;finish()}
+});
+
+// Keep the full series and unabridged conditions in the prompt and the editor.
+function shortWork(c){
+  return c?.series?.length>12?c.work:workOf(c);
+}
+function fitConditions(){
+  for(const node of document.querySelectorAll(".condition")){
+    const row=node.closest(".row");
+    const line=parseFloat(getComputedStyle(node).lineHeight);
+    const n=Math.max(1,Math.floor((row.clientHeight-4)/line));
+    if(node.style.webkitLineClamp!==String(n))node.style.webkitLineClamp=n;
+  }
+}
+const resizeRows=new ResizeObserver(fitConditions);
+resizeRows.observe($("#rows"));
+init();

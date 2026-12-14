@@ -1,0 +1,136 @@
+const {readFileSync} = require('node:fs');
+const assert = require('node:assert/strict');
+const {test} = require('node:test');
+const source = ['cast','seed','engine','twists'].map(file => readFileSync(__dirname+'/dist/'+file+'.js','utf8')).join('\n');
+const {initial,validate,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate} =
+  new Function(source+'\nreturn {initial,validate,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate}')();
+test('キャラ・舞台・候補',()=>{
+  const s=validate(initial());
+  assert.equal(new Set(s.cast.map(c=>c.id)).size,1303);
+  assert.equal(new Set(s.cast.map(c=>c.work)).size,22);
+  assert.equal(candidates(s,'character').length,218);
+  assert.equal(s.stages.length,20);
+  assert.equal(Object.values(s.pools).flat().length,548);
+});
+test('3連の固定、重複防止、お休み除外、世界観',()=>{
+  const s=initial();
+  s.locks.relationship=true;
+  for(let i=0;i<150;i++){
+    const list=draw(s,null,3);
+    assert.equal(new Set(list.map(x=>x.situation)).size,3);
+    for(const d of list){
+      assert.equal(d.relationship,s.draft.relationship);
+      assert.ok(!findChar(s,d).archived);
+      assert.doesNotMatch(d.situation,/スマホ|電車|スマートフォン|コンビニ|学校/);
+    }
+  }
+});
+test('作品・身長の絞り込み、単独抽選、空の抽選範囲',()=>{
+  const s=initial();
+  s.filter.work='ジョジョの奇妙な冒険';
+  s.filter.min='180';
+  for(let i=0;i<20;i++){
+    const d=draw(s,'character')[0],c=findChar(s,d);
+    assert.ok(c.heightCm>=180);
+    assert.equal(c.work,s.filter.work);
+    assert.deepEqual({...d,character:s.draft.character},s.draft);
+  }
+  s.filter.favorites=true;
+  assert.throws(()=>draw(s),/候補/);
+});
+test('固定文・出力先・作品別設定・カルテの分離',()=>{
+  const s=initial();
+  s.model='chatgpt';s.wrap=true;
+  s.notes=[{char:s.draft.character,enabled:true,title:'一人称',body:'登場メモ'},{char:'another',enabled:true,body:'別キャラのメモ'},{char:s.draft.character,world:'modern',enabled:true,body:'現パロメモ'}];
+  const t=compose(s);
+  assert.match(t,/【キャラ】\n花京院典明\n/);
+  assert.match(t,/登場メモ/);assert.match(t,/178cm/);
+  assert.doesNotMatch(t,/18歳の成人版|コードブロックは使わない/);assert.match(t,/コードブロック（言語指定は text）/);
+  assert.doesNotMatch(t,/ここに今回の条件が入ります|フォドラ|別キャラのメモ|現パロメモ/);
+  s.world='modern';assert.match(compose(s),/現パロメモ/);
+});
+test('ひとひねりと履歴',()=>{
+  const s=initial();
+  s.draft.twist=suggestions(s.draft)[0];
+  const old=snapshot(s);
+  assert.match(compose(s),/雨が上がった/);
+  s.draft=draw(s,'situation')[0];
+  assert.equal(s.draft.twist,undefined);
+  restore(s,old);assert.match(compose(s),/雨が上がった/);
+});
+test('旧版 v4 の主要データと新版の再読込',()=>{
+  const s=initial(),c=findChar(s);
+  const data={characters:[c],characterId:c.id,values:s.draft,novels:[{title:'雨',body:'雨音',snapshot:{character:c,...{situation:'夕立'}}}],presets:[],promptSettings:{entries:[{body:'一人称',title:'話し方',scope:{characterIds:[c.id]}}]}};
+  const migrated=validate(migrate(data));
+  assert.equal(migrated.books[0].name,'雨');
+  assert.equal(migrated.notes[0].enabled,false);
+  assert.equal(validate(JSON.parse(JSON.stringify(migrated))).draft.character,c.id);
+  assert.throws(()=>validate({cast:[]}));
+});
+test('モブと年配キャラは初期の抽選から外し、若い版は残す',()=>{
+  const s=initial(), pool=new Set(candidates(s,'character'));
+  const active=s.cast.filter(c=>pool.has(c.id));
+  assert.equal(active.filter(c=>c.work==='ジョーカー・ゲーム').length,11);
+  for(const name of ['湯浅船長','原一等航海士','ジョセフ・ジョースター（3部）','ジョセフ・ジョースター（4部）','アイザック＝ネテロ','カセキ']){
+    assert.equal(s.cast.find(c=>c.name===name)?.archived,true);
+  }
+  assert.ok(active.some(c=>c.name==='ジョセフ・ジョースター（2部）'));
+});
+test('一度だけお休みにし、固定、お気に入り、手動復帰を保護',()=>{
+  const s=initial();
+  delete s.castRevision;
+  const [a,b,c]=s.cast.filter(c=>c.retiredIn===2);
+  a.archived=b.archived=c.archived=false;
+  b.favorite=true;s.draft.character=c.id;s.locks.character=true;
+  validate(s);
+  assert.equal(a.archived,true);
+  assert.equal(b.archived,false);
+  assert.equal(c.archived,false);
+  a.archived=false;validate(s);
+  assert.ok(candidates(s,'character').includes(a.id));
+});
+test('画面に収まらないシリーズ名・条件もプロンプトには全文を含める',()=>{
+  const s=initial(),c=findChar(s);
+  c.series='長いシリーズ名を持つ作品の特別編／第10話';
+  s.draft.situation='二人で出かけた帰り道、雨が上がるまで軒先で待つ。'.repeat(5);
+  s.draft.extra='帰り際に、明日も会いたいと言いかけてやめる。';
+  const text=compose(s);
+  for (const value of [c.series,s.draft.situation,s.draft.extra]) assert.ok(text.includes(value));
+});
+test('Ver.0.2.2 の第8章のみ差し替え、成人AUは明示時のみ',()=>{
+  const s=initial();
+  assert.ok(s.base.startsWith('# 夢小説生成プロンプト Ver.0.2.2'));
+  const [before,after]=s.base.split(/\{\{ここに.*?\}\}/);
+  assert.ok(before.endsWith('## 8. 今回の条件\n\n'));
+  assert.ok(after.startsWith('\n\n## 9.'));
+  const text=compose(s);
+  assert.ok(text.startsWith(before+'【キャラ】')&&text.endsWith(after));
+  assert.doesNotMatch(text,/\{\{|全員18歳以上|（成人版）/);
+  assert.match(text,/コードブロックは使わない/);
+  s.draft.free='全員成人のAU、花京院は32歳';
+  assert.ok(compose(s).includes(s.draft.free));
+});
+test('旧版からの自動更新は一度だけ、手編集と保存済みの文は保持',()=>{
+  const s=initial(),base=s.base;
+  delete s.promptRevision;
+  s.base='前（ここに今回の条件が入ります）後';
+  s.books.push({name:'旧作',snap:snapshot(s),body:'',prompt:'保存した文'});
+  validate(s);
+  assert.equal(s.base,base);
+  assert.equal(s.books[0].prompt,'保存した文');
+  s.base=s.templates[0].base;
+  validate(s);
+  assert.equal(s.templates.length,1);
+  assert.match(compose(s),/^前【キャラ】[\s\S]*後$/);
+});
+test('初期名の成人版の注記だけを除き、部の識別や独自名は保持',()=>{
+  const s=initial();
+  for(const c of s.cast.filter(c=>c.name.includes('成人版'))){
+    s.draft.character=c.id;
+    const text=compose(s);
+    assert.doesNotMatch(text,/成人版/);
+    if(c.name.includes('4部・'))assert.match(text,/広瀬康一（4部）/);
+  }
+  findChar(s).name='独自設定（成人版）';
+  assert.match(compose(s),/独自設定（成人版）/);
+});

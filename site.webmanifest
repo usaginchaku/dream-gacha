@@ -1,11 +1,11 @@
 {
-  "name": "夢小説シチュガチャ",
-  "short_name": "夢シチュガチャ",
+  "name": "夢ガチャ",
+  "short_name": "夢ガチャ",
   "description": "夢小説用のシチュエーションを組み合わせるガチャサイト",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#7044ad",
-  "theme_color": "#7044ad",
+  "background_color": "#0b0d2c",
+  "theme_color": "#0b0c31",
   "icons": [
     {
       "src": "assets/icons/icon-192.png",
