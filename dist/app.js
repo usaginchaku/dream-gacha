@@ -155,6 +155,8 @@ function conflict(){
   return !fits(s.draft.situation,s.world,findChar(s))||!fits(s.draft.sub,s.world,findChar(s))?"世界観とシチュエーションが合わない可能性があります。変更するか、そのまま使えます。":clashes(s.draft)?"関係性とシチュエーションの組み合わせをご確認ください。":"";
 }
 function modal(title,html,buttons="",back=null){
+  if(typeof html!=="string"||typeof buttons!=="string"||(back!==null&&typeof back!=="function"))
+    throw Error("画面を開けませんでした。ページを再読み込みしてください");
   context={};route=back;
   $("#modalTitle").textContent=title;
   $("#back").style.display=back?"":"none";
@@ -566,7 +568,7 @@ function editPersona(v,duplicate=false){
   const key=duplicate?"":v;
   modal("プロフィール",input("nickname","プロフィール名",(p.name||"")+(duplicate?"のコピー":""))+
     area("bio","夢主設定",p.body,7,"名前・年齢・性別・身長・口調・経歴など自由に")+
-    scopeForm({...p,auto:!duplicate&&p.auto})+
+    scopeForm({...p,auto:!duplicate&&p.auto}),
     (key?btn("removePersona","削除","trash","danger",key)+btn("clonePersona","複製","copy","border",key):"")+main("savePersona","保存","check",key),personas);
   bindScope(p);
   watchEdits("nickname","bio",...scopeInputs);
@@ -588,11 +590,13 @@ Object.assign(actions,{
     if(s.defaultPersona===v)s.defaultPersona="";
     commit();personas();
   },
-  savePersona:v=>{
+  savePersona:async v=>{
     const item={id:v||id(),name:val("nickname"),body:val("bio"),...readScope()};
     if(!item.name||!item.body)throw Error("名前と設定を入力してください");
-    if(v)Object.assign(s.personas.find(p=>p.id===v),item);else s.personas.push(item);
-    commit();personas();
+    const next=v?s.personas.map(p=>p.id===v?{...p,...item}:p):[...s.personas,item];
+    await persistReplacement({...s,personas:next});
+    s.personas=next;
+    render();personas();
   },
   prefer:x=>preference(x,"fav"),rest:x=>preference(x,"rest"),
   insertCard:()=>{

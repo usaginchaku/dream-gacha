@@ -75,7 +75,8 @@ IndexedDBにブラウザと配信元ごとに保存します。同期や自動�
 - `index.html` と `dist/style.css` が画面、`app.js` が操作と保存、`engine.js` が抽選・プロンプト・移行、`bonds.js` が関係の分解・組み合わせ、`twists.js` がひとひねりの候補、`lines.js` がメイン画面の改行処理です。
 - 新版のキャラは [`cast/`](cast/) の作品別JSONで編集し、`dist/cast.js` にまとめて配信します。旧版の `data/characters/` と `tools/build-character-data.js` は新版には使いません。
 - `seed.js` は[切り替え前の版](https://github.com/usaginchaku/dream-gacha/tree/b69c7c49c2fd5fa6ffc059f087dba54b52325943)の初期候補、分類、舞台、夢主、固定文・出力先別指示をもとにしています。未編集の標準候補には更新時に新しい候補が加わります。
-- Node.js 22 以上で `node --test test.cjs` を実行すると抽選、適用範囲、移行用のサンプル等を確認できます。
+- Node.js 22 以上で `node --test test.cjs checks/actions.cjs` を実行すると抽選、適用範囲、移行用のサンプル等を確認できます。
+- `checks/actions.cjs` は簡易フォームで全操作の処理を呼び出し、画面内のボタン、保存や復元、入力を保持したままのエラー復帰を確認します。ブラウザの描画、実際の端末への保存、クリップボード、ファイルの受け渡しは別途確認が必要です。
 
 - `dist/story.js` に作品仕様・時代別設備・抽選の重みがあります。`node checks/distribution.cjs` で固定乱数の3連1,000組を検査できます。`checks/mobile.html` は保存を無効にした小画面の表示テストです。
 

@@ -1,0 +1,159 @@
+// Exercise the actual dialog builders and action handlers without dependencies.
+// This is a form fixture, not a browser. Clipboard, downloads and storage are doubles.
+const {readFileSync}=require("node:fs");
+const assert=require("node:assert/strict");
+const {test}=require("node:test");
+const source=["cast","seed","story","bonds","engine","twists","app"].map(k=>
+  readFileSync(__dirname+"/../dist/"+k+".js","utf8")).join("\n");
+const decode=x=>x.replace(/&#(\d+);/g,(_,n)=>String.fromCharCode(+n));
+function fixture(){
+  const elements=new Map(),messages=[],files=[],copies=[];
+  const noop=()=>{};
+  function make(key){
+    const el={value:"",style:{},classList:{add:noop,remove:noop,toggle:noop},addEventListener:noop,
+      focus:noop,closest:()=>({}),setAttribute:noop,setSelectionRange:noop,querySelectorAll:()=>[],
+      validity:{},showModal(){this.open=true},close(){this.open=false},
+      set innerHTML(html){
+        assert.equal(typeof html,"string",key+" must receive HTML");
+        this.html=html;
+        if(key==="#body")for(const k of controls)elements.delete(k);
+        if(this.type==="select"){
+          const items=[...html.matchAll(/<option value="([^"]*)"([^>]*)>/g)];
+          this.value=decode((items.find(m=>m[2].includes("selected"))||items[0])?.[1]||"");
+        }
+        for(const [,tag,attrs,id,content] of html.matchAll(/<(input|select|textarea|div|p|small)\b([^>]*?\bid="([^"]+)"[^>]*)>([^<]*)/g)){
+          const field=make("#"+id);controls.add("#"+id);
+          field.type=attrs.match(/type="([^"]+)"/)?.[1]||tag;
+          field.checked=attrs.includes("checked");
+          field.value=decode(tag==="textarea"?content:attrs.match(/value="([^"]*)"/)?.[1]||"");
+          if(tag==="select")field.innerHTML=html.split('id="'+id+'"')[1].split("</select>")[0];
+        }
+      },get innerHTML(){return this.html||""}};
+    elements.set(key,el);return el;
+  }
+  const controls=new Set();
+  for(const k of ["dialog","body","actions","toast","back","close","modalTitle","feedback","rows","world"])make("#"+k);
+  const document={querySelector:k=>elements.get(k)||(k.startsWith("#")&&!k.includes(" ")?null:make(k)),querySelectorAll:()=>[],addEventListener:noop};
+  const app=new Function("document","messages","files","copies","confirm","matchMedia",source.slice(0,source.lastIndexOf("const resizeRows="))+ `
+    s=initial();loading=false;
+    message=t=>messages.push(t);storeState=async data=>validateImport(copy(data||s));
+    clipboard=t=>copies.push(t);download=(name,data)=>files.push({name,data});
+    return {actions,failSave:()=>{storeState=async()=>{throw Error("保存失敗")}},state:()=>s,context:()=>context,compose:()=>compose(s),back:()=>route};
+  `)(document,messages,files,copies,()=>true,()=>({matches:true}));
+  const field=k=>{const el=elements.get("#"+k);assert.ok(el,"missing #"+k);return el};
+  const seen=new Set();
+  async function act(name,v=""){
+    seen.add(name);
+    await app.actions[name](v,{disabled:false});
+    if(field("dialog").open){
+      assert.doesNotMatch(field("actions").innerHTML,/function |=>/);
+      if(app.back())assert.equal(typeof app.back(),"function");
+      for(const [,key] of (field("body").innerHTML+field("actions").innerHTML).matchAll(/data-act="([^"]+)"/g))
+        assert.equal(typeof app.actions[key],"function",key);
+    }
+  }
+  function set(k,v){
+    const e=field(k);
+    if(typeof v==="boolean")e.checked=v;else e.value=v;
+    e.oninput?.();e.onchange?.();
+  }
+  return {...app,act,field,set,seen,files,copies};
+}
+test("全操作の呼び出し・画面遷移・変更の反映",async()=>{
+  const f=fixture(),{act:a,field:el,set,compose}=f;
+  const s=f.state(),footer=()=>el("actions").innerHTML;
+  await a("menu");await a("settings");await a("personas");await a("editPersona");
+  assert.match(footer(),/data-act="savePersona"/);await a("back");
+  assert.equal(el("modalTitle").textContent,"夢主設定");
+  await a("editPersona");await assert.rejects(a("savePersona"),/名前と設定/);
+  set("nickname","旅人");set("bio","南の島で暮らす");await a("savePersona");
+  const id=s.personas[0].id;
+  await a("useDefault",id);assert.match(compose(),/南の島/);
+  await a("editPersona",id);assert.match(footer(),/clonePersona/);assert.match(footer(),/removePersona/);
+  set("bio","北の島で暮らす");await a("savePersona",id);assert.match(compose(),/北の島/);
+  await a("editPersona",id);await a("clonePersona",id);assert.doesNotMatch(footer(),/removePersona/);
+  set("auto",true);await assert.rejects(a("savePersona"),/自動適用/);
+  set("work","刀剣乱舞ONLINE");set("bio","自動適用テスト");await a("savePersona");
+  assert.match(compose(),/自動適用テスト/);
+  await a("standard");set("common","共通設定");await a("profileSave");
+  await a("profile");set("once",id);await a("profileSave");assert.match(compose(),/北の島/);
+  await a("profile");await a("profileReset");assert.match(compose(),/自動適用テスト/);
+  await a("presets");await a("editPreset");set("persona",id);set("voice","文学的");await a("savePreset");
+  const pid=s.presets[0].id;
+  await a("editPreset",pid);await a("clonePreset",pid);set("voice","映画的");await a("savePreset");
+  await a("oncePreset");await a("choosePreset",s.presets[1].id);assert.match(compose(),/映画的/);
+  await a("removePreset",s.presets[1].id);await a("removePersona",id);assert.equal(s.presets[0].persona,"");
+  await a("close");
+  await a("writing");await a("oldBase");assert.match(el("base").value,/0\.2\.2/);
+  await a("defaultBase");set("style","会話は控えめ");set("size","短め");await a("saveWriting");
+  assert.match(compose(),/会話は控えめ/);
+  await a("pools");await a("poolTab","mood");await a("poolReset");
+  set("pool",el("pool").value+"\n特別な雰囲気\n特別な雰囲気");await a("savePool");
+  assert.equal(s.pools.mood.filter(x=>x==="特別な雰囲気").length,1);
+  await a("stages");set("stage","");set("title","テスト舞台");set("stageText","島の灯台");await a("saveStage");
+  await a("world");set("stage",s.stages.at(-1).id);await a("setStage");assert.match(compose(),/島の灯台/);
+  await a("world");await a("setWorld","canon");assert.doesNotMatch(compose(),/島の灯台/);
+  await a("filters");set("work","刀剣乱舞ONLINE");await a("setFilters");await a("roll");
+  assert.match(compose(),/刀剣乱舞ONLINE/);
+  await a("filters");await a("resetFilters");
+  await a("lock","character");const first=s.draft.character;
+  await a("three");assert.equal(f.context().list.length,3);await a("useChoice","2");assert.equal(s.draft.character,first);
+  const previous=s.draft.situation;
+  await a("reroll","situation");assert.notEqual(s.draft.situation,previous);
+  await a("history");await a("useChoice","0");assert.equal(s.draft.situation,previous);
+  await a("pick","situation");await a("useText","雨宿りをしている");
+  await a("pick","relationship");await a("clearBond");set("bond-time","幼なじみ");
+  await a("pinBond","time");await a("rerollBond","role");await a("rollBond");
+  await a("setValue","relationship");assert.match(s.draft.relationship,/幼なじみ/);
+  for(const k of ["mood","extra","situation"]){
+    await a("pick",k);await a("cat","");const x=s.pools[k][0];
+    await a("prefer",x);assert.equal(s.prefs[k][x],"fav");await a("rest",x);assert.equal(s.prefs[k][x],"rest");
+    await a("rest",x);await a("useText",x);assert.equal(s.draft[k],x);
+  }
+  await a("twist");await a("nextTwist");await a("useTwist",f.context().list[0]);assert.ok(compose().includes(s.draft.twist));
+  await a("twist");await a("untwist");assert.ok(!s.draft.twist);
+  await a("extra");set("free","ふたりの旅");await a("extraSave");assert.match(compose(),/ふたりの旅/);
+  await a("extra");await a("clearExtra");await a("extraSave");assert.doesNotMatch(compose(),/ふたりの旅/);
+  await a("manage");await a("more");await a("charTab","active");await a("editChar");
+  set("charName","架空の人物");set("charWork","架空の作品");set("charHeight","170");await a("saveChar");
+  const cid=s.cast[0].id;
+  await a("fav",cid);assert.ok(s.cast[0].favorite);
+  await a("archive",cid);assert.ok(s.cast[0].archived);
+  await a("charTab","rest");set("query","架空の人物");await a("bulk");assert.equal(f.context().found.length,1);
+  await a("batch","all");assert.ok(!s.cast[0].archived);
+  await a("charTab","active");await a("editChar",cid);await a("charNotes",cid);await a("editNote");await a("insertCard");
+  assert.match(el("memo").value,/基本情報/);set("memo","【基本情報】\n旅の途中");await a("saveNote");
+  const nid=s.notes[0].id;
+  await a("pick","character");await a("setChar",cid);assert.match(compose(),/旅の途中/);
+  await a("notes");await a("noteToggle",nid);assert.doesNotMatch(compose(),/旅の途中/);
+  await a("editNote",nid);await a("deleteNote",nid);assert.equal(s.notes.length,0);
+  await a("pick","character");await a("random");assert.equal(s.locks.character,false);
+  await a("prompt");set("wrap",true);set("model","gemini");await a("toCondition");
+  set("result","直接編集");await a("copy");assert.equal(f.copies.at(-1),"直接編集");
+  await a("rebuild");assert.equal(el("result").value,compose());
+  await a("save");set("novel","仮題\n本文");await a("split");await a("saveBook");
+  const bid=s.books[0].id;assert.equal(s.books[0].name,"仮題");assert.equal(s.books[0].body,"本文");
+  await a("shelf");await a("bookTab","story");await a("read",bid);await a("copyBook",bid);
+  assert.equal(f.copies.at(-1),s.books[0].prompt);
+  await a("exportBook",bid);assert.match(f.files.at(-1).data,/仮題/);
+  await a("save",bid);set("memo","変更");await a("saveBook",bid);assert.equal(s.books[0].memo,"変更");
+  await a("useBook",bid);assert.equal(s.draft.character,cid);
+  await a("backup");await a("export");const json=f.files.at(-1).data;
+  await a("deleteBook",bid);assert.equal(s.books.length,0);
+  await a("backup");const file=el("file");
+  file.files=[{text:async()=>json}];await file.onchange({target:file});assert.match(footer(),/data-act="import"/);
+  await a("import");assert.equal(f.state().books[0].memo,"変更");
+  assert.deepEqual(Object.keys(f.actions).filter(key=>!f.seen.has(key)),[]);
+  console.log(f.seen.size+" actions");
+});
+
+test("夢主の保存に失敗しても再入力は不要で、未保存のデータを一覧に加えない",async()=>{
+  const f=fixture();
+  await f.act("personas");await f.act("editPersona");
+  f.set("nickname","仮名");f.set("bio","入力した設定");
+  f.failSave();await assert.rejects(f.act("savePersona"),/保存失敗/);
+  assert.equal(f.field("bio").value,"入力した設定");
+  assert.equal(f.field("dialog").inert,false);
+  assert.equal(f.state().personas.length,0);
+  assert.match(f.field("actions").innerHTML,/savePersona/);
+});
