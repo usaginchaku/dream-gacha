@@ -6,7 +6,7 @@ const {test}=require("node:test");
 const source=["cast","seed","story","bonds","engine","twists","app"].map(k=>
   readFileSync(__dirname+"/../dist/"+k+".js","utf8")).join("\n");
 const decode=x=>x.replace(/&#(\d+);/g,(_,n)=>String.fromCharCode(+n));
-function fixture(){
+function fixture(confirm=()=>true){
   const elements=new Map(),messages=[],files=[],copies=[];
   const noop=()=>{};
   function make(key){
@@ -39,7 +39,7 @@ function fixture(){
     message=t=>messages.push(t);storeState=async data=>validateImport(copy(data||s));
     clipboard=t=>copies.push(t);download=(name,data)=>files.push({name,data});
     return {actions,failSave:()=>{storeState=async()=>{throw Error("保存失敗")}},state:()=>s,context:()=>context,compose:()=>compose(s),back:()=>route};
-  `)(document,messages,files,copies,()=>true,()=>({matches:true}));
+  `)(document,messages,files,copies,confirm,()=>({matches:true}));
   const field=k=>{const el=elements.get("#"+k);assert.ok(el,"missing #"+k);return el};
   const seen=new Set();
   async function act(name,v=""){
@@ -66,6 +66,7 @@ test("全操作の呼び出し・画面遷移・変更の反映",async()=>{
   assert.match(footer(),/data-act="savePersona"/);await a("back");
   assert.equal(el("modalTitle").textContent,"夢主設定");
   await a("editPersona");await assert.rejects(a("savePersona"),/名前と設定/);
+  await a("copyCommon");assert.equal(el("bio").value,s.hero);
   set("nickname","旅人");set("bio","南の島で暮らす");await a("savePersona");
   const id=s.personas[0].id;
   await a("useDefault",id);assert.match(compose(),/南の島/);
@@ -156,4 +157,25 @@ test("夢主の保存に失敗しても再入力は不要で、未保存のデ�
   assert.equal(f.field("dialog").inert,false);
   assert.equal(f.state().personas.length,0);
   assert.match(f.field("actions").innerHTML,/savePersona/);
+});
+
+test("共通からコピーは夢主本文のみ。キャンセル・編集・独立保存・プリセット反映",async()=>{
+  let accept=false,asked=0;
+  const f=fixture(()=>{asked++;return accept}),s=f.state();
+  s.hero="共通の一行目\n身長160cm";s.byWork["刀剣乱舞ONLINE"]="作品別のみ";
+  await f.act("editPersona");assert.match(f.field("body").innerHTML,/共通からコピー/);
+  f.set("nickname","派生");f.set("auto",true);f.set("work","刀剣乱舞ONLINE");
+  await f.act("copyCommon");assert.equal(f.field("bio").value,s.hero);assert.equal(asked,0);
+  f.set("bio","書きかけ");await f.act("copyCommon");assert.equal(f.field("bio").value,"書きかけ");
+  accept=true;await f.act("copyCommon");assert.equal(asked,2);
+  f.set("bio",f.field("bio").value.replace("160","165"));await f.act("savePersona");
+  const p=s.personas[0];assert.equal(p.name,"派生");assert.equal(p.work,"刀剣乱舞ONLINE");assert.ok(p.auto);
+  assert.match(s.hero,/160cm/);s.hero="新しい共通設定";
+  await f.act("editPersona",p.id);await f.act("copyCommon");
+  assert.equal(f.field("bio").value,s.hero);assert.match(p.body,/165cm/);
+  await f.act("back");await f.act("editPreset");f.set("persona",p.id);await f.act("savePreset");
+  await f.act("choosePreset",s.presets[0].id);
+  assert.equal(f.compose().split("共通の一行目\n身長165cm").length,2);
+  assert.doesNotMatch(f.compose(),/新しい共通設定|作品別のみ/);
+  s.hero="";await f.act("editPersona");assert.doesNotMatch(f.field("body").innerHTML,/共通からコピー/);
 });

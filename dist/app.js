@@ -38,7 +38,11 @@ const icon=(n,fill=false)=>n?'<svg class="ic" viewBox="0 0 24 24" aria-hidden="t
 const btn=(a,t,i="",cls="border",v="")=>'<button data-act="'+a+'" data-id="'+esc(v)+'" class="'+cls+'">'+icon(i)+esc(t)+'</button>';
 const ib=(a,t,i,v="",on=false,disabled=false)=>'<button '+(disabled?"disabled ":"")+'data-act="'+a+'" data-id="'+esc(v)+'" aria-label="'+esc(t)+'" title="'+esc(t)+'" class="icon '+(on?"on":"")+'">'+icon(i,on&&i==="star")+'</button>';
 const entry=(a,t,sub,i="",v="")=>'<button class="entry" data-act="'+a+'" data-id="'+esc(v)+'">'+icon(i)+'<div class="grow">'+esc(t)+(sub?'<small>'+esc(sub)+'</small>':'')+'</div>'+icon("right")+'</button>';
-const area=(key,t,x="",r=3,ph="")=>'<label for="'+key+'">'+esc(t)+'</label><textarea rows="'+r+'" id="'+key+'" placeholder="'+esc(ph)+'">'+esc(x)+'</textarea>';
+function area(key,t,x="",r=3,ph="",action=""){
+  const label='<label for="'+key+'">'+esc(t)+'</label>';
+  const heading=action?'<div class="flex spread">'+label+action+'</div>':label;
+  return heading+'<textarea rows="'+r+'" id="'+key+'" placeholder="'+esc(ph)+'">'+esc(x)+'</textarea>';
+}
 const input=(key,t,val="",ph="",type="text")=>(t?'<label for="'+key+'">'+esc(t)+'</label>':'')+'<input id="'+key+'" type="'+type+'" value="'+esc(val)+'" placeholder="'+esc(ph)+'" aria-label="'+esc(t||ph)+'">';
 const opts=(pairs,x)=>pairs.map(([v,t])=>'<option value="'+esc(v)+'" '+(v===x?"selected":"")+'>'+esc(t)+'</option>').join("");
 const select=(key,t,pairs,x="")=>(t?'<label for="'+key+'">'+esc(t)+'</label>':'')+'<select id="'+key+'" aria-label="'+esc(t||key)+'">'+opts(pairs,x)+'</select>';
@@ -567,7 +571,8 @@ function editPersona(v,duplicate=false){
   const p=s.personas.find(p=>p.id===v)||{};
   const key=duplicate?"":v;
   modal("プロフィール",input("nickname","プロフィール名",(p.name||"")+(duplicate?"のコピー":""))+
-    area("bio","夢主設定",p.body,7,"名前・年齢・性別・身長・口調・経歴など自由に")+
+    area("bio","夢主設定",p.body,7,"名前・年齢・性別・身長・口調・経歴など自由に",
+      s.hero.trim()?btn("copyCommon","共通からコピー","copy","chip"):"")+
     scopeForm({...p,auto:!duplicate&&p.auto}),
     (key?btn("removePersona","削除","trash","danger",key)+btn("clonePersona","複製","copy","border",key):"")+main("savePersona","保存","check",key),personas);
   bindScope(p);
@@ -581,6 +586,13 @@ function preference(x,status){
 const cardFields=["基本情報","一人称・二人称・呼称","原作で確認できる特徴","口調・語彙","価値観・判断基準","対人関係・距離感","長所・欠点・弱み","趣味・習慣・生活感","個人的なキャラクター解釈","避けてほしい解釈"];
 Object.assign(actions,{
   personas,editPersona:v=>editPersona(v),clonePersona:v=>{if(canDismiss())editPersona(v,true)},
+  copyCommon:()=>{
+    const bio=$("#bio");
+    if(bio.value===s.hero)return;
+    if(bio.value.trim()&&!confirm("入力中の夢主設定を共通の内容で置き換えますか？"))return;
+    bio.value=s.hero;
+    bio.scrollTop=0;
+  },
   useDefault:v=>{s.defaultPersona=v;commit();personas()},
   removePersona:v=>{
     const linked=s.presets.filter(p=>p.persona===v);
