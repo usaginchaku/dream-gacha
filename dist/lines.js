@@ -12,6 +12,9 @@ function breakCost(left,right,word,name){
     if(/[（(][^）)]*$/.test(left)&&right.includes("部"))return 90;
     return word?26:40;
   }
+  // Japanese dictionaries differ on where compound verbs and their endings split.
+  if(/[ぁ-ん]$/.test(left)&&/^(?:合[ういえわっ]|続け|始め|直[すし]|返[すし]|込[むみ]|出[すし])/.test(right))return 75;
+  if(/[うくぐすつぬぶむる]$/.test(left)&&/^[一-龠]/.test(right))return 1;
   if(/^(?:が|を|に|の|で|へ|は|も|な(?!る|っ|り)|と|よう|から|まで|だけ|きり|られ|れる|する|した|せず|ない|いる)/.test(right))return 55;
   if(!word)return 75;
   if(/(?:て|で|た|に|は|を|が|も|と|へ|ず|から|まで|よう|けど|たら|ながら)$/.test(left))return 1;
