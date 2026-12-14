@@ -1,16 +1,16 @@
 const {readFileSync} = require('node:fs');
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
-const source = ['cast','seed','engine','twists'].map(file => readFileSync(__dirname+'/dist/'+file+'.js','utf8')).join('\n');
-const {initial,updateOpening,validate,validateImport,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate} =
-  new Function(source+'\nreturn {initial,updateOpening,validate,validateImport,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate}')();
+const source = ['cast','seed','story','engine','twists'].map(file => readFileSync(__dirname+'/dist/'+file+'.js','utf8')).join('\n');
+const {fits,checkTwist,SEED,initial,updateOpening,validate,validateImport,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate} =
+  new Function(source+'\nreturn {fits,checkTwist,SEED,initial,updateOpening,validate,validateImport,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate}')();
 test('キャラ・舞台・候補',()=>{
   const s=validate(initial());
   assert.equal(new Set(s.cast.map(c=>c.id)).size,1303);
   assert.equal(new Set(s.cast.map(c=>c.work)).size,22);
   assert.equal(candidates(s,'character').length,218);
   assert.equal(s.stages.length,20);
-  assert.equal(Object.values(s.pools).flat().length,548);
+  assert.equal(Object.values(s.pools).flat().length,565);
 });
 test('3連の固定、重複防止、お休み除外、世界観',()=>{
   const s=initial();
@@ -21,7 +21,7 @@ test('3連の固定、重複防止、お休み除外、世界観',()=>{
     for(const d of list){
       assert.equal(d.relationship,s.draft.relationship);
       assert.ok(!findChar(s,d).archived);
-      assert.doesNotMatch(d.situation,/スマホ|電車|スマートフォン|コンビニ|学校/);
+      assert.ok(fits(d.situation,s.world,findChar(s,d)));
     }
   }
 });
@@ -54,10 +54,10 @@ test('ひとひねりと履歴',()=>{
   const s=initial();
   s.draft.twist=suggestions(s.draft)[0];
   const old=snapshot(s);
-  assert.match(compose(s),/雨が上がった/);
-  s.draft=draw(s,'situation')[0];
+  assert.ok(compose(s).includes(old.draft.twist));
+  s.pools.situation=["散歩"];s.draft=draw(s,"situation")[0];
   assert.equal(s.draft.twist,undefined);
-  restore(s,old);assert.match(compose(s),/雨が上がった/);
+  restore(s,old);assert.ok(compose(s).includes(old.draft.twist));
 });
 test('旧版 v4 の主要データと新版の再読込',()=>{
   const s=initial(),c=findChar(s);
@@ -98,9 +98,9 @@ test('画面に収まらないシリーズ名・条件もプロンプトには�
   const text=compose(s);
   for (const value of [c.series,s.draft.situation,s.draft.extra]) assert.ok(text.includes(value));
 });
-test('Ver.0.2.2 の第8章のみ差し替え、成人AUは明示時のみ',()=>{
+test('Ver.0.2.3 の第8章のみ差し替え、成人AUは明示時のみ',()=>{
   const s=initial();
-  assert.ok(s.base.startsWith('# 夢小説生成プロンプト Ver.0.2.2'));
+  assert.ok(s.base.startsWith('# 夢小説生成プロンプト Ver.0.2.3'));
   const [before,after]=s.base.split(/\{\{ここに.*?\}\}/);
   assert.ok(before.endsWith('## 8. 今回の条件\n\n'));
   assert.ok(after.startsWith('\n\n## 9.'));
@@ -117,11 +117,11 @@ test('旧版からの自動更新は一度だけ、手編集と保存済みの�
   s.base='前（ここに今回の条件が入ります）後';
   s.books.push({name:'旧作',snap:snapshot(s),body:'',prompt:'保存した文'});
   validate(s);
-  assert.equal(s.base,base);
+  assert.equal(s.base,"前（ここに今回の条件が入ります）後");
   assert.equal(s.books[0].prompt,'保存した文');
-  s.base=s.templates[0].base;
+  assert.equal(s.templates.length,0);
   validate(s);
-  assert.equal(s.templates.length,1);
+  assert.equal(s.templates.length,0);
   assert.match(compose(s),/^前【キャラ】[\s\S]*後$/);
 });
 test('初期名の成人版の注記だけを除き、部の識別や独自名は保持',()=>{
@@ -237,12 +237,102 @@ test('初回と未変更の旧サンプルは三日月宗近。選択済み・�
   assert.equal(findChar(s).name,'三日月宗近');
   assert.equal(findChar(s).work,'刀剣乱舞ONLINE');
   assert.match(compose(s),/【キャラ】\n三日月宗近\n/);
-  assert.match(compose(s),/成人女性の審神者/);
+  assert.match(compose(s),/審神者/);
   assert.doesNotMatch(compose(s),/ジョジョ|花京院/);
   const old=()=>{const x=initial();delete x.openingRevision;x.draft.character='jojo-p3-kakyoin';return x};
   const a=old();assert.ok(updateOpening(a));assert.equal(a.draft.character,s.draft.character);
   a.draft.character='jojo-p3-kakyoin';assert.equal(updateOpening(a),false);
   for(const change of [x=>x.locks.character=true,x=>x.history.push(snapshot(x)),x=>x.draft.free='追記',x=>x.draft.character=x.cast[0].id]){
     const x=old();change(x);const d=structuredClone(x.draft);updateOpening(x);assert.deepEqual(x.draft,d);
+  }
+});
+test("0.2.2の標準のみ移行。編集済み候補と共通・作品別・今回の設定を保持",()=>{
+  const s=initial();
+  delete s.format;delete s.personas;delete s.prefs;delete s.avoid;
+  s.base=SEED.base;s.promptRevision="0.2.2";s.hero=SEED.hero;s.byWork=SEED.byWork;
+  s.pools=structuredClone(SEED.pools);s.pools.extra.push("個人用");
+  s.draft.personal={common:"今回",work:"分岐"};
+  const next=validateImport(JSON.parse(JSON.stringify(s)));
+  assert.equal(next.templates[0].base,SEED.base);
+  assert.equal(next.hero,s.hero);assert.deepEqual(next.byWork,s.byWork);
+  assert.deepEqual(next.pools.extra,s.pools.extra);assert.ok(next.pools.relationship.includes("初対面"));
+  assert.match(compose(next),/今回\n\n【作品別の夢主設定・刀剣乱舞ONLINE】\n分岐/);
+  assert.doesNotMatch(compose(next),/成人女性の審神者/);
+  next.base=SEED.base;validate(next);assert.equal(next.base,SEED.base);
+});
+test("全モデルの仕様・年齢・出力形式・自由記述と未使用のカスタム値",()=>{
+  const s=initial();s.draft.character="jojo-p3-kakyoin";
+  Object.assign(s.format,{age:"全員成人AU",voice:"文学的",size:"カスタム",sizeText:"約4300字",pov:"キャラクター視点・一人称"});
+  s.style="記憶を辿るように";s.avoid="死別";
+  const common=compose(s);
+  for(const model of ["generic","gemini","claude","muse","chatgpt"]){
+    s.model=model;s.wrap=false;
+    const t=compose(s);
+    assert.ok(t.startsWith(common));
+    for(const key of ["18歳以上","遠回り","約4300字","キャラ本人の一人称","死別","記憶を辿るように"])assert.equal(t.split(key).length,2,key);
+    assert.doesNotMatch(t,/5,000字|（成人版）/);
+    s.wrap=true;
+    assert.doesNotMatch(compose(s),/コードブロックは使わない/);
+    assert.equal(compose(s).split(SEED.wrap).length,2);
+  }
+  s.format.size="掌編";s.format.age="原作年齢";s.format.voice="スタンダード";
+  assert.doesNotMatch(compose(s),/約4300字|全員が18歳以上|やや古風で品/);
+});
+test("原作の設備と未知の作品、世界観と絞り込みを併用",()=>{
+  const s=initial(),c=findChar(s,{character:"jojo-p3-kakyoin"});
+  assert.ok(fits("固定電話、ゲームセンター、駅、フィルムカメラ","canon",c));
+  assert.ok(!fits("スマホで配信","canon",c));
+  assert.ok(fits("学校の放課後","canon",{work:"ヒカルの碁"}));
+  assert.ok(fits("ホテル","canon",{work:"新作"}));
+  assert.ok(!fits("スマホ","canon",findChar(s)));
+  s.filter.work=c.work;s.filter.series=c.series;s.pools.situation=["駅","スマホ"];
+  assert.equal(draw(s)[0].situation,"駅");
+});
+test("時系列を補い、手動・固定を維持。全固定と解除",()=>{
+  const s=initial();
+  s.draft.relationship="初対面 ＋ 主人公だけ恋心を自覚済み";
+  assert.match(compose(s),/物語中の変化/);
+  s.draft.relationship="恋人同士";s.draft.situation="告白された直後";
+  assert.match(compose(s),/改めて気持ち/);
+  for(const k of Object.keys(s.pools))s.locks[k]=true;
+  s.locks.character=true;assert.throws(()=>draw(s),/固定/);
+  s.locks.mood=false;const [d]=draw(s);
+  assert.deepEqual({...d,mood:s.draft.mood},s.draft);
+});
+test("ひとひねりの条件を再評価し、先頭候補を分散",()=>{
+  const d=initial().draft,a=suggestions(d),b=suggestions(d,a);
+  assert.equal(new Set([...a,...b]).size,6);
+  d.twist=a[0];d.situation="雨の日";checkTwist(d);assert.equal(d.twist,a[0]);
+  d.situation="散歩";checkTwist(d);assert.ok(!d.twist);
+  d.situation="二人で過ごす";d.relationship="喧嘩中";d.mood="怒っている";d.extra="";
+  d.twist=suggestions(d)[0];d.relationship="同僚";checkTwist(d);assert.ok(d.twist);
+  d.mood="穏やか";checkTwist(d);assert.ok(!d.twist);
+  d.twist=b[2];checkTwist(d);assert.ok(d.twist);
+});
+test("自動適用・標準・個別上書き・本棚復元・バックアップ",()=>{
+  const s=initial(),item={name:"標準",body:"旅人",id:"1",work:"",world:"",stage:"",char:"",auto:false};
+  s.personas=[item,{...item,id:"2",body:"剣士",auto:true,work:findChar(s).work,world:"canon"}];
+  s.defaultPersona="1";s.prefs.extra={"キスあり":"rest","余韻重視":"fav"};s.avoid="流血";
+  assert.ok(!candidates(s,"extra").includes("キスあり"));
+  assert.match(compose(s),/剣士/);assert.doesNotMatch(compose(s),/旅人|審神者/);
+  const snap=snapshot(s);s.world="modern";assert.match(compose(s),/旅人/);
+  s.draft.personal={common:"記者",work:""};assert.match(compose(s),/記者/);
+  s.personas.pop();s.format.size="長め";
+  s.books.push({id:"b",name:"本",prompt:"手編集",body:"",snap});
+  const t=validateImport(JSON.parse(JSON.stringify(s)));
+  restore(t,t.books[0].snap);
+  assert.match(compose(t),/剣士/);assert.doesNotMatch(compose(t),/記者|長め/);
+  assert.deepEqual(s.prefs,t.prefs);assert.equal(t.avoid,"流血");
+  t.prefs.extra["余韻重視"]="broken";assert.throws(()=>validateImport(t));
+});
+test("異なる年代の完成プロンプト全体に全章・条件が各1回だけ含まれる",()=>{
+  const s=initial();
+  for(const work of ["刀剣乱舞ONLINE","ジョーカー・ゲーム","ヒカルの碁","ジョジョの奇妙な冒険"]){
+    s.draft.character=s.cast.find(c=>!c.archived&&c.work===work).id;
+    const t=compose(s);
+    assert.deepEqual([...t.matchAll(/^## (\d)\./gm)].map(m=>m[1]),Array.from("123456789"));
+    assert.equal(t.split("【キャラ】").length,2);assert.ok(t.includes("【作品】\n"+work));
+    for(const k of Object.keys(s.pools))assert.ok(t.includes(s.draft[k]));
+    assert.doesNotMatch(t,/undefined|\{\{|\[object Object\]/);
   }
 });

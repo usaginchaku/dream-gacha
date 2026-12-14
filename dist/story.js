@@ -1,0 +1,133 @@
+"use strict";
+const modern=new RegExp(SEED.modern+"|スマホ|スマートフォン|オンライン|SNS|アプリ|自販機|既読|チャット|終バス|配信|着信|ゲーム機|パソコン|イヤフォン|ソファで映画");
+const school=new RegExp(SEED.school);
+// Keep the shipped 0.2.2 text intact for exact matching and rollback.
+const standardBase=SEED.base.replace("Ver.0.2.2","Ver.0.2.3")
+  .replace(/特に指定がない場合は、少し文学的[\s\S]*?(?=感情を端的)/,
+    "指定のない部分は作品に合う自然な散文で書いてください。視点・分量・文体は今回の指定に従い、文章の好みや今回だけの自由記述をプリセットより優先してください。指定された到達点を越えないでください。\n\n")
+  .replace(/感情を端的な言葉にまとめることを急がず、[^。]+。\n\n/,"");
+const assists={generic:"",gemini:"要約に切り替えず、結末まで完成稿を書いてください。",chatgpt:"確認の過程は出力せず、完成稿を提示してください。",claude:"指定の出力形式を守り、解説を添えずに仕上げてください。",muse:"挨拶を省き、指定された語り口で完成稿を返してください。"};
+const formats={
+  age:["年齢",{"原作年齢":"原作での年齢を尊重し、未成年には官能的な描写を用いず心情と関係性の変化のみを描く。","全員成人AU":"全員が18歳以上の成人であるAU。原作で未成年の人物も成人後の姿で描く。原作の年齢に依存する設定は整合させ、描写上限は守る。"}],
+  voice:["文体",{"おまかせ":"場面と人物から語りの温度とリズムを選ぶ。","スタンダード":"読みやすい自然な現代語で会話、動作、内面をバランスよく描く。","文学的":"やや古風で品のある語彙、情緒と余韻のある密度の高い散文。繊細な知覚と生活の細部を拾い、感情を自覚するまでの連想や遠回り、身体や仕草に現れるまでの時間を描く。読者自身が感情を発見できる余白を残す。","ライトノベル風":"視点人物の個性的な内語とテンポのよい掛け合いで場面を動かす。","心理描写重視":"相反する欲求や言い訳が選択に至るまでを内側から辿る。","映画的":"光と音、位置関係、表情の変化や場面の切り替えで心情を映す。","会話中心":"言い淀みや話題の逸れ方に距離感をにじませ、対話で展開を作る。","夢小説らしい甘さ":"自分だけに向けられた気遣いや呼び方を通して、ときめきと親密さを味わわせる。"}],
+  size:["分量",{"おまかせ":"出来事の規模に合う短編の長さを選ぶ。","掌編":"約600〜1,200字","短め":"約1,500〜2,500字","標準":"約3,000〜5,000字","長め":"約6,000〜9,000字"}],
+  pov:["視点",{"おまかせ":"物語に合う視点人物と人称を選び、一貫させる。","夢主視点・三人称":"夢主に限定した三人称","夢主視点・一人称":"夢主の一人称","キャラクター視点・三人称":"選択キャラに限定した三人称","キャラクター視点・一人称":"選択キャラ本人の一人称"}]
+};
+const defaults=()=>({age:"原作年齢",voice:"おまかせ",size:"おまかせ",pov:"夢主視点・三人称"});
+const recipe=s=>s.draft.recipe||s.format;
+function validFormat(f){
+  return f&&Object.entries(formats).every(([k,[,items]])=>
+    (Object.hasOwn(items,f[k])||k!=="age"&&f[k]==="カスタム"&&f[k+"Text"]?.trim())&&
+    typeof (f[k+"Text"]??"")==="string");
+}
+function addFormat(f,add){
+  for(const [k,[title,items]] of Object.entries(formats)){
+    const custom=f[k]==="カスタム";
+    add(title+"・"+f[k],custom?f[k+"Text"]:items[f[k]]);
+  }
+}
+
+const openIdeas={
+  "完全おまかせ":"追加の行動は指定しない。人物と状況から最も自然な展開を自由に選ぶ。",
+  "原作のモチーフ":"原作ゆかりの物や場所を、二人の選択を変えるきっかけにする。",
+  "日常生活の発見":"普段の暮らしの小さな工夫から、知らなかった一面を見つける。",
+  "心理描写重視":"口にできずにいる小さな欲求の生まれ方を掘り下げる。",
+  "意外性重視":"読み返すとその人物らしいと思える意外な選択を一つ置く。",
+  "余韻重視":"出来事の後にも残る感覚や、次の日の小さな変化を印象に残す。",
+  "会話の面白さ":"二人にしか通じない言葉の面白さで距離を表現する。",
+  "物語の完成度":"冒頭のささやかな問いに、最後の選択が自然に応える構成にする。",
+  "追加条件は特になし。キャラらしさを最優先する":"その人物の経験や信念からしか出てこない判断に焦点を当てる。"
+};
+const relationAxes=[
+  ["自覚",/自覚|片想い|両想い/],["状態",/喧嘩|すれ違い|返事|直後|直前|疎遠/],
+  ["交際",/恋人|婚約|新婚|復縁|付き合/],["親密度",/初対面|顔見知り|幼なじみ|友人|親友|知り合/],
+  ["社会",/同僚|上司|同期|先輩|仲間|店員|師弟|主従|敵同士|護衛/]
+];
+const axis=x=>relationAxes.find(([,re])=>re.test(x))?.[0]||"特徴";
+const starts=/初対面|初めて顔を合わせ|初めて出会|初めて会う/;
+const together=/恋人同士|の恋人|遠距離恋人|付き合っている|婚約者|新婚|恋人になった/;
+function timeline(rel,scene){
+  const parts=rel.split(/\s*[＋+]\s*/);
+  if(starts.test(rel+scene)&&/だけ.*自覚|片想い/.test(rel))
+    return "初対面から始め、指定の恋心を自覚するまでを物語中の変化として描く。結末で両想いにする必要はない。";
+  if(together.test(rel)&&/告白された直後|告白しよう/.test(rel+scene))
+    return "冒頭から交際中。告白は改めて気持ちを伝える機会として扱う。";
+  if(parts.length>1)return "物語が始まる時点の二人の関係として扱い、その後の変化は成り行きに委ねる。";
+  return "";
+}
+const newRelations=["初対面","初対面 ＋ 主人公だけ恋心を自覚済み","恋人同士 ＋ 告白された直後","同僚 ＋ 軽口を言い合える","幼なじみ ＋ 疎遠になっていた","敵同士 ＋ 秘密を共有","顔見知り ＋ キャラ側の片想い","上司と部下 ＋ 互いに一目置く","相棒 ＋ 仲直り直後"];
+function stockPools(){
+  const p=copy(SEED.pools);
+  p.extra=unique([...p.extra,...Object.keys(openIdeas)]);
+  p.relationship.push(...newRelations);
+  return p;
+}
+// Reusable levels: pre-industrial, rail, analogue, mobile, networked.
+// Unknown settings allow adaptation without inventing a canon date.
+const periods={
+  "ジョジョの奇妙な冒険":[1,1,2,2,3,4,1,4,4],
+  "ヒカルの碁":3,"名探偵コナン":4,"DEATH NOTE":3,"幽☆遊☆白書":2,
+  "ジョーカー・ゲーム":1,"鬼太郎誕生 ゲゲゲの謎":1,
+  "忍たま乱太郎":0,"原神":0,"Dr.STONE":0,"刀剣乱舞ONLINE":0,"ファイアーエムブレム 風花雪月":0
+};
+const facilities=[
+  [4,/スマホ|スマートフォン|オンライン|SNS|アプリ|既読|チャット|配信|ビデオ通話/],
+  [3,/携帯|メッセージ|誤送信|着信|メール/],
+  [2,/ゲームセンター|コンビニ|テレビ|エアコン|カラオケ|ゲーム機|パソコン|イヤホン|イヤフォン|冷蔵庫|スーパー|ヘッドホン/],
+  [1,modern]
+];
+function fits(x,w,c){
+  if(!x||w==="unrestricted"||w==="school")return true;
+  if(w==="modern")return !school.test(x)||modern.test(x);
+  const info=Object.hasOwn(periods,c?.work)?periods[c.work]:null;
+  const level=Array.isArray(info)?info[parseInt(c.series)-1]:info;
+  if(level==null)return true;
+  if(school.test(x)&&level===0&&!/忍たま|風花雪月/.test(c.work))return false;
+  return !facilities.some(([min,re])=>level<min&&re.test(x));
+}
+const scale=x=>/事件|命を懸け|命懸け|絶体絶命|救出|戦い|決戦|戦闘|謎を|別離|頭脳戦|襲撃|追跡/.test(x)?3:/喧嘩|看病|告白|嫉妬|秘密|再会|仲直り/.test(x)?2:1;
+const themes=[/雨|傘|夕立/,/冬|雪|寒|手袋/,/夏|暑|花火/,/食事|料理|食べ|飲み|お茶/,/眠|寝|ベッド/,/キス|唇/,/手を|指先|接触|触れ|抱き/,/嫉妬|独占/,/電話|連絡|通話|メッセージ/,/別れ|見送|帰り/,/甘|ときめき/,/切な|寂し|物悲し/,/緊張|緊迫|危険/,/視線|目が|目を/];
+function theme(k,x){
+  if(k==="relationship")return axis(x.split(" ＋ ")[0]);
+  if(k==="extra"&&Object.hasOwn(openIdeas,x))return "おまかせ";
+  return themes.find(re=>re.test(x));
+}
+const noTouch=/触れそうで触れない|触れないで|接触なし|接触禁止/;
+const contact=/キス(?!寸前|を我慢|の直前)|手を繋|手をつな|触れる|触れた|接触を|接触が|抱き(?!しめそう)|密着|撫で|掴|押し倒|手を離|指を絡め|手を添え/;
+function clashes(d){
+  return incompatible(d.relationship,d.situation)||
+    (noTouch.test(d.mood+d.extra)&&contact.test(d.situation+d.extra))||
+    (starts.test(d.relationship+d.situation)&&/以前の会話|会えなかった時間|普段の呼び方|外見の変化/.test(d.extra));
+}
+function weighted(list,weight){
+  const weights=list.map(weight);
+  let n=Math.random()*weights.reduce((a,b)=>a+b,0);
+  for(let i=0;i<list.length;i++)if((n-=weights[i])<0)return list[i];
+  return list.at(-1);
+}
+function choose(s,k,options,d,out,cast){
+  const fresh=options.filter(x=>x!==s.draft[k]&&!out.some(p=>p[k]===x));
+  const other=options.filter(x=>x!==s.draft[k]);
+  let list=fresh.length?fresh:other.length?other:options;
+  if(k==="extra"){
+    const free=list.filter(x=>Object.hasOwn(openIdeas,x)),explicit=list.filter(x=>!Object.hasOwn(openIdeas,x));
+    if(free.length&&explicit.length)list=Math.random()<.2?free:explicit;
+  }
+  const recent=[s.draft,...s.history.slice(0,5).map(h=>h.draft)];
+  const similar=[...out,...recent.slice(0,3)].map(p=>theme(k,p[k]));
+  const scene=scale(d.situation);
+  return weighted(list,x=>{
+    let weight=(k==="character"?cast.get(x)?.favorite:s.prefs?.[k]?.[x]==="fav")?3:1;
+    if(recent.some(p=>p[k]===x))weight*=.18;
+    const tag=theme(k,x);
+    if(tag&&similar.includes(tag))weight*=.38;
+    if(k==="extra"||k==="mood"){
+      if(scale(x)===3&&scene===1)weight*=.08;
+      if(scale(x)===2&&scene===1)weight*=.65;
+      if(k==="extra"&&/ほのぼの|穏やか|コミカル/.test(d.mood)&&scale(x)===3)weight*=.25;
+      if(/傘を/.test(x)&&!/雨|傘/.test(d.situation))weight*=.1;
+      if(/夏|暑/.test(d.situation)&&/冬|寒/.test(x)||/冬|寒/.test(d.situation)&&/夏|暑/.test(x))weight*=.08;
+    }
+    return weight;
+  });
+}

@@ -6,60 +6,67 @@ const copy=o=>structuredClone(o);
 const unique=a=>[...new Set(a)];
 const id=()=>crypto.randomUUID();
 const defaultFilter=()=>({work:"",series:"",tag:"",favorites:false,min:"",max:"",categories:{}});
-const promptRevision="0.2.2";
-const conditionMark="{{ここにキャラクター・作品・関係性・シチュエーション・雰囲気・追加条件・夢主設定などを挿入}}";
+const promptRevision="0.2.3";
 const openingDraft={character:"pack-9c9b4c3a7445ca",relationship:"両片想い",situation:"夕立に降られ、軒先で肩を寄せて雨宿りする",mood:"じれったい",extra:"手や指先の接触を印象的に描く",free:"",sub:""};
 const initial=()=>({
   openingRevision:2,
   promptRevision,
-  castRevision:2,cast:copy(CAST),pools:copy(SEED.pools),world:"canon",stage:"",stages:copy(SEED.stages),
-  hero:SEED.hero,byWork:copy(SEED.byWork),base:SEED.base,model:"generic",wrap:false,style:"",
+  castRevision:2,cast:copy(CAST),pools:stockPools(),world:"canon",stage:"",stages:copy(SEED.stages),
+  hero:"ネームレスの夢主。性別・外見を一律に決めず、状況に自然な言動を描く。",
+  byWork:Object.fromEntries(Object.entries(SEED.byWork).map(([k,v])=>[k,v.replaceAll("成人女性の","").replaceAll("成人女性","人物")])),
+  personas:[],defaultPersona:"",prefs:{},avoid:"",format:defaults(),base:standardBase,model:"generic",wrap:false,style:"",
   draft:{...openingDraft},
   locks:{},filter:defaultFilter(),notes:[],history:[],books:[],templates:[]
 });
 const findChar=(s,d=s.draft)=>s.cast.find(c=>c.id===d.character);
 const stageOf=s=>s.stages.find(t=>t.id===s.stage);
-const nameOf=c=>c?.name.replace(/[（(]成人版[）)]$/,"")||"未選択";
+const nameOf=c=>c?.name.replace(/[（(]成人版[）)]$/,"").replace("・成人版）","）")||"未選択";
 const workOf=c=>[c?.work,c?.series].filter(Boolean).join("  /  ");
 const rules=Object.fromEntries(fields.map(k=>[k,SEED.rules[k].map(([name,src])=>[name,new RegExp(src)])]));
 const category=(k,x)=>rules[k].find(([name,re])=>re.test(x))?.[0]||(k==="situation"?"日常":"その他");
-const modern=new RegExp(SEED.modern+"|スマホ|スマートフォン|オンライン|SNS|アプリ|自販機|既読|チャット|終バス|配信|着信|ゲーム機|パソコン|イヤフォン|ソファで映画");
-const school=new RegExp(SEED.school);
-function fits(x,w){
-  if(!x||w==="unrestricted")return true;
-  if(w==="canon")return !modern.test(x)&&!school.test(x);
-  return w==="school"||!school.test(x)||modern.test(x);
-}
-function candidates(s,k,f=s.filter){
+function candidates(s,k,f=s.filter,c=findChar(s)){
   if(k==="character")return s.cast.filter(c=>!c.archived&&(!f.work||f.work===c.work)&&(!f.series||f.series===c.series)&&
     (!f.tag||c.tags.includes(f.tag))&&(!f.favorites||c.favorite)&&(!f.min||c.heightCm&&c.heightCm>=+f.min)&&(!f.max||c.heightCm&&c.heightCm<=+f.max)).map(c=>c.id);
-  return s.pools[k].filter(x=>(k!=="situation"||fits(x,s.world))&&(!f.categories[k]||f.categories[k]===category(k,x)));
+  return s.pools[k].filter(x=>s.prefs?.[k]?.[x]!=="rest"&&(recipe(s).age!=="原作年齢"||!/成人同士|前戯|欲情|ディープキス|押し倒/.test(x))&&
+    (k!=="situation"||fits(x,s.world,c))&&(!f.categories[k]||f.categories[k]===category(k,x)));
 }
 function incompatible(rel,x){
-  return (/恋人同士|両想い|幼なじみ|何年も|付き合って|同棲|親友|元恋人|戦友/.test(rel)&&/初対面|初めて顔を合わせ|初めて出会|初めて二人で話/.test(x))||
+  return (starts.test(rel)&&/再会|恋人と|付き合って|仲直り|以前|いつもの|久しぶり|恋人になって/.test(x))||
+    (/恋人未満|片想い|恋心を自覚|付き合う直前|元恋人|返事待ち|復縁する直前/.test(rel)&&/恋人と会い|恋人と久しぶり|恋人になって/.test(x))||
+    (/恋人同士|の恋人|婚約者|新婚|同僚|相棒|腐れ縁|両想い|幼なじみ|何年も|付き合って|同棲|親友|元恋人|戦友/.test(rel)&&/初対面|初めて顔を合わせ|初めて出会|初めて二人で話/.test(x))||
     (/片想い|交際前|付き合う直前|付き合っていない|知り合ったばかり/.test(rel)&&/別れ話|付き合って初めて|恋人としての記念日|恋人同士として/.test(x));
 }
 function draw(s,only=null,count=1){
+  // Restored specifications apply to that draft. A fresh roll uses current settings.
+  if(!only&&s.draft.recipe){
+    s={...s,draft:{...s.draft}};
+    delete s.draft.recipe;
+  }
   const changing=keys.filter(k=>(!only||k===only)&&!s.locks[k]);
   if(!changing.length)throw Error("固定を解除すると引き直せます");
-  const pools={};
+  const available={},cast=new Map(s.cast.map(c=>[c.id,c]));
   for(const k of changing){
-    pools[k]=candidates(s,k);
-    if(!pools[k].length)throw Error(labels[k]+"の候補がありません。絞り込みや候補を確認してください");
+    available[k]=candidates(s,k,s.filter,changing.includes("character")?null:findChar(s));
+    if(!available[k].length)throw Error(labels[k]+"の候補がありません。絞り込みや候補を確認してください");
   }
   const out=[];
   for(let i=0;i<count;i++){
-    const d=copy(s.draft);
-    for(const k of changing){
-      let options=pools[k];
-      if(k==="situation"||k==="relationship"&&!changing.includes("situation")){
-        const consistent=options.filter(x=>k==="situation"?!incompatible(d.relationship,x):!incompatible(x,d.situation));
-        if(consistent.length)options=consistent;
+    const d=copy(s.draft),pools={};
+    for(const [index,k] of changing.entries()){
+      let list=available[k];
+      if(k==="character"&&changing.includes("situation")){
+        list=list.filter(character=>available.situation.some(x=>fits(x,s.world,cast.get(character))));
       }
-      const fresh=options.filter(x=>x!==d[k]&&!out.some(prev=>prev[k]===x));
-      const other=options.filter(x=>x!==d[k]);
-      const list=fresh.length?fresh:other.length?other:options;
-      d[k]=list[Math.floor(Math.random()*list.length)];
+      if(k==="situation")list=list.filter(x=>fits(x,s.world,cast.get(d.character)));
+      if(k!=="character"){
+        const fixed={...d};
+        for(const later of changing.slice(index+1))fixed[later]="";
+        const consistent=list.filter(x=>!clashes({...fixed,[k]:x}));
+        if(consistent.length)list=consistent;
+      }
+      if(!list.length)throw Error("世界観に合う候補がありません");
+      pools[k]=list;
+      d[k]=choose(s,k,list,d,out,cast);
     }
     // Small pools can repeat a full combination even when each field varies.
     const repeated=()=>out.some(p=>changing.every(k=>p[k]===d[k]));
@@ -68,24 +75,32 @@ function draw(s,only=null,count=1){
         const prev=d[k];
         const alternative=pools[k].find(x=>{
           if(x===prev||x===s.draft[k])return false;
-          if(k==="relationship"&&incompatible(x,d.situation))return false;
-          if(k==="situation"&&incompatible(d.relationship,x))return false;
+          const alt={...d,[k]:x};
+          if(clashes(alt)||!fits(alt.situation,s.world,findChar(s,alt)))return false;
           return !out.some(p=>changing.every(j=>p[j]===(j===k?x:d[j])));
         });
         if(alternative!==undefined){d[k]=alternative;break}
       }
       if(repeated())continue;
     }
-    if(d.situation!==s.draft.situation)delete d.twist;
+    checkTwist(d);
     if(d.character!==s.draft.character)delete d.personal;
     out.push(d);
   }
   if(out.length===1&&changing.every(k=>out[0][k]===s.draft[k]))throw Error("ほかの候補がありません。絞り込みをゆるめてください");
   return out;
 }
-function profiles(s){
-  const c=findChar(s);
-  return s.draft.personal||{common:s.hero,work:s.byWork[c?.work]||""};
+function profiles(s,d=s.draft){
+  if(d.personal)return d.personal;
+  const c=findChar(s,d),scope={work:c?.work,char:c?.id,world:s.world,stage:s.stage};
+  let chosen=s.personas.find(p=>p.id===s.defaultPersona),best=0;
+  for(const p of s.personas){
+    const keys=Object.keys(scope).filter(k=>p[k]);
+    if(p.auto&&keys.length>best&&keys.every(k=>scope[k]===p[k])){
+      chosen=p;best=keys.length;
+    }
+  }
+  return chosen?{common:chosen.body,work:"",label:chosen.name}:{common:s.hero,work:s.byWork[c?.work]||"",label:"共通・作品別"};
 }
 function notesFor(s){
   const c=findChar(s);
@@ -101,34 +116,50 @@ function compose(s){
   const original=stock?.name===c.name;
   const height=original&&stock.heightText===c.heightText
     ?c.heightText?.replace(/^成人版は公式未設定（(.+)）$/,"$1"):c.heightText;
-  add("キャラ",original?nameOf(c).replace("・成人版）","）"):c.name);
-  add("作品",c.work);add("部・シリーズ",c.series);add("公称身長",height);
+  add("キャラ",original?nameOf(c):c.name);
+  add("作品",c.work);add("部・シリーズ",c.series);add(recipe(s).age==="原作年齢"?"公称身長":"原作の身長（成長前の値は成人後に固定しない）",height);
+  addFormat(recipe(s),add);
   add("世界観",w.label+"　"+w.prompt);
   if(stage)add("舞台・"+stage.title,stage.body);
   for(const k of fields)add(labels[k],d[k]);
+  add("関係の推移",timeline(d.relationship,d.situation));
+  if(Object.hasOwn(openIdeas,d.extra))add("発想の方向",openIdeas[d.extra]);
   add("物語に織り込むひとひねり",d.twist);add("補助シチュ",d.sub);add("夢主設定",p.common);add("作品別の夢主設定・"+c.work,p.work);
   for(const n of notesFor(s))add((n.char?"キャラカルテ":"補足設定")+"・"+n.title,n.body);
-  add("文章の好み",s.style);add("今回だけの追加指定",d.free);
-  const mark=s.base.includes(conditionMark)?conditionMark:"（ここに今回の条件が入ります）",conditions=chunks.join("\n\n");
+  add("文章の好み",d.recipe?.style??s.style);add("今回だけの追加指定",d.free);add("越えない一線・本文で避ける要素",s.avoid);
+  const conditions=chunks.join("\n\n");
   const plain="Markdownの見出し（#）、太字（**）、箇条書き、水平線、コードブロックは使わないでください。";
   let base=s.base;
   if(s.wrap){
+    base=base.replaceAll(SEED.wrap,"");
     const format="二行目以降に、完成稿の本文のみを装飾のないプレーンテキストで出力してください。Markdownの見出し、太字、箇条書き、水平線、コードブロックは使わないでください。";
     const rule=base.includes(format)?format:plain;
-    base=base.includes(rule)?base.replace(rule,SEED.wrap):base+"\n\n"+SEED.wrap;
+    base=base.includes(rule)?base.replace(rule,SEED.wrap):base.replaceAll("コードブロックは使わないでください。","装飾は使わないでください。")+"\n\n"+SEED.wrap;
   }
-  const prompt=base.includes(mark)?base.replace(mark,()=>conditions):base+"\n\n"+conditions;
-  return [prompt,SEED.variants[s.model]].filter(Boolean).join("\n\n").trim();
+  let inserted=false;
+  let prompt=base.replace(/\{\{ここにキャラクター・作品・関係性・シチュエーション・雰囲気・追加条件・夢主設定などを挿入\}\}|（ここに今回の条件が入ります）/g,()=>{
+    if(inserted)return "";
+    inserted=true;
+    return conditions;
+  });
+  if(!inserted)prompt+="\n\n"+conditions;
+  return [prompt,assists[s.model]].filter(Boolean).join("\n\n").trim();
 }
 function snapshot(s,d=s.draft){
-  return {draft:copy(d),world:s.world,stage:s.stage,locks:copy(s.locks),character:copy(findChar(s,d)),time:Date.now()};
+  return {draft:copy(d),profile:copy(profiles(s,d)),format:{...(d.recipe||s.format),style:d.recipe?.style??s.style},world:s.world,stage:s.stage,locks:copy(s.locks),character:copy(findChar(s,d)),time:Date.now()};
 }
 function restore(s,snap){
   const d=copy(snap.draft);
   if(!findChar(s,d)&&snap.character?.id)s.cast.push({tags:[],...copy(snap.character)});
   if(!findChar(s,d))throw Error("この条件に対応するキャラが見つかりません");
-  s.draft=d;s.stage=snap.stage;s.locks=copy(snap.locks);
+  if(snap.format){
+    if(JSON.stringify(snap.format)===JSON.stringify({...s.format,style:s.style}))delete d.recipe;
+    else d.recipe=copy(snap.format);
+  }
+  checkTwist(d);
+  s.draft=d;s.stage=snap.stage||"";s.locks=copy(snap.locks);
   s.world=stageOf(s)?.worldMode||snap.world;
+  if(snap.profile&&JSON.stringify(profiles(s))!==JSON.stringify(snap.profile))d.personal=copy(snap.profile);
 }
 // Apply the new defaults once. Never override favorites or an explicit lock.
 function refreshCast(s){
@@ -146,7 +177,7 @@ function migrate(old){
   s.castRevision=1;delete s.promptRevision;
   s.cast=old.characters.map(c=>({tags:[],...c}));
   for(const k of fields)if(Array.isArray(old.pools?.[k]))s.pools[k]=old.pools[k];
-  s.hero=old.protagonistProfile??s.hero;s.byWork=old.workProtagonistProfiles||s.byWork;
+  s.hero=old.protagonistProfile??SEED.hero;s.byWork=old.workProtagonistProfiles||copy(SEED.byWork);
   s.base=old.basePrompt||s.base;s.model=old.promptVariant||"generic";s.wrap=!!old.wrapCodeBlock;
   s.world=old.worldMode||"canon";s.locks=old.locks||{};
   s.draft={...Object.fromEntries(fields.map(k=>[k,old.values?.[k]||""])),character:s.cast.some(c=>c.id===old.characterId)?old.characterId:s.cast[0].id,free:old.freeExtra||"",sub:old.supportingSituation||""};
@@ -194,10 +225,27 @@ function validate(s){
     !s.stages.every(t=>t&&str(t.title)&&str(t.body)&&Object.hasOwn(SEED.worlds,t.worldMode))||
     !s.notes.every(n=>n&&str(n.title)&&str(n.body))||
     !s.templates.every(t=>str(t?.base))||!s.history.every(validSnap)||!s.books.every(b=>str(b?.name)&&str(b.body)&&str(b.prompt)&&validSnap(b.snap)))fail();
+  s.personas??=[];s.defaultPersona??="";s.prefs??={};s.avoid??="";
+  const record=v=>v&&typeof v==="object"&&!Array.isArray(v);
+  if(!str(s.avoid)||!str(s.defaultPersona)||!Array.isArray(s.personas)||
+    new Set(s.personas.map(p=>p.id)).size!==s.personas.length||
+    !s.personas.every(p=>p&&str(p.id)&&p.id&&str(p.name)&&str(p.body)&&typeof p.auto==="boolean"&&
+      ["char","work","world","stage"].every(k=>str(p[k])))||
+    !record(s.prefs)||!Object.entries(s.prefs).every(([k,map])=>fields.includes(k)&&record(map)&&Object.values(map).every(v=>["fav","rest"].includes(v))))fail();
+  if(s.format==null){
+    const stock=stockPools();
+    for(const k of ["relationship","extra"])if(JSON.stringify(s.pools[k])===JSON.stringify(SEED.pools[k]))s.pools[k]=stock[k];
+    s.format=defaults();
+  }
+  for(const x of [s,...s.history,...s.books.map(b=>b.snap)]){
+    if(x.profile&&(!str(x.profile.common)||!str(x.profile.work)))fail();
+    for(const f of [x.format,x.draft.recipe])if(f!=null&&(!validFormat(f)||!str(f.style??"")))fail();
+  }
+  checkTwist(s.draft);
   if(s.promptRevision!==promptRevision){
-    if(s.base!==SEED.base){
+    if(s.base.trim()===SEED.base.trim()){
       s.templates.unshift({base:s.base,time:Date.now()});
-      s.base=SEED.base;
+      s.base=standardBase;
     }
     s.promptRevision=promptRevision;
   }

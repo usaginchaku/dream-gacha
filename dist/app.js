@@ -147,11 +147,11 @@ function render(changed=[]){
 function menu(){
   modal("メニュー",'<div class="menuGrid">'+
     btn("shelf","本棚","book")+btn("manage","キャラ管理","users")+btn("settings","設定","gear")+
-    '</div><h3>今回の設定</h3>'+stack(entry("profile","夢主設定",s.draft.personal?"今回だけ変更中":"","user")+
+    '</div><h3>今回の設定</h3>'+stack(entry("profile","夢主設定",profileLabel(),"user")+
     entry("notes","キャラカルテ",nameOf(findChar(s)),"file")));
 }
 function conflict(){
-  return !fits(s.draft.situation,s.world)||!fits(s.draft.sub,s.world)?"世界観とシチュエーションが合わない可能性があります。変更するか、そのまま使えます。":incompatible(s.draft.relationship,s.draft.situation)?"関係性とシチュエーションの組み合わせをご確認ください。":"";
+  return !fits(s.draft.situation,s.world,findChar(s))||!fits(s.draft.sub,s.world,findChar(s))?"世界観とシチュエーションが合わない可能性があります。変更するか、そのまま使えます。":clashes(s.draft)?"関係性とシチュエーションの組み合わせをご確認ください。":"";
 }
 function modal(title,html,buttons="",back=null){
   context={};route=back;
@@ -273,9 +273,14 @@ function pick(k){
 }
 function pickList(){
   const {k,cat}=context;
-  const list=s.pools[k].filter(x=>k!=="situation"||fits(x,s.world));
+  const list=s.pools[k];
   $("#category").innerHTML=[["","すべて"],...pairs(unique(list.map(x=>category(k,x))))].map(([v,t])=>chip("cat",t,v,v===cat)).join("");
-  $("#list").innerHTML=list.filter(x=>(!cat||category(k,x)===cat)&&matches(x,val("query"))).map(x=>btn("useText",x,x===s.draft[k]?"check":"","entry"+(x===s.draft[k]?" on":""),x)).join("")||hint("該当する候補がありません");
+  $("#list").innerHTML=list.filter(x=>(!cat||category(k,x)===cat)&&matches(x,val("query"))).map(x=>{
+    const status=s.prefs[k]?.[x];
+    return '<div class="listrow">'+ib("prefer",status==="fav"?"お気に入り解除":"出やすくする","star",x,status==="fav")+
+      btn("useText",x,x===s.draft[k]?"check":"","grow"+(x===s.draft[k]?" on":""),x)+
+      ib("rest",status==="rest"?"抽選に戻す":"お休み","moon",x,status==="rest")+"</div>";
+  }).join("")||hint("該当する候補がありません");
 }
 function characters(manage,prev={}){
   modal(manage?"キャラ管理":"キャラクターを選ぶ",input("query","",prev.q||"","キャラ名・作品・タグを検索","search")+
@@ -325,10 +330,10 @@ Object.assign(actions,{
   world,setWorld:v=>{s.world=v;s.stage="";finish()},
   setStage:()=>{s.stage=val("stage");s.world=stageOf(s)?.worldMode||s.world;finish()},
   filters,resetFilters:()=>{s.filter=defaultFilter();finish("絞り込みを解除しました")},
-  setFilters:()=>{const f=readFilter();for(const k of keys)if(!s.locks[k]&&!candidates(s,k,f).length)throw Error(labels[k]+"の候補がありません");s.filter=f;finish("次のガチャから適用します")},
+  setFilters:()=>{const f=readFilter();for(const k of keys)if(!s.locks[k]&&!candidates(s,k,f,s.locks.character?findChar(s):null).length)throw Error(labels[k]+"の候補がありません");s.filter=f;finish("次のガチャから適用します")},
   pick,cat:v=>{context.cat=v;pickList()},
   useText:v=>{$("#text").value=v;actions.setValue(context.k)},
-  setValue:k=>{remember();if(k==="situation"&&s.draft[k]!==val("text"))delete s.draft.twist;s.draft[k]=val("text");s.locks[k]=$("#fixed").checked;finish()},
+  setValue:k=>{remember();s.draft[k]=val("text");checkTwist(s.draft);s.locks[k]=$("#fixed").checked;finish()},
   manage:()=>characters(true),charTab:v=>{context.tab=v;context.limit=50;charList()},
   fav:v=>{const c=s.cast.find(c=>c.id===v);c.favorite=!c.favorite;commit();charList()},
   more:()=>{context.limit+=70;charList()},
@@ -339,14 +344,81 @@ Object.assign(actions,{
   random:()=>{s.locks.character=false;finish("次のガチャからキャラを抽選します")},
   setChar:v=>{remember();if(v!==s.draft.character)delete s.draft.personal;s.draft.character=v;findChar(s).archived=false;s.locks.character=true;finish()}
 });
+const profileLabel=()=>(s.draft.personal?"今回のみ　":"")+(profiles(s).label||"個別設定");
+function personas(){
+  const row=(v,title,sub)=>'<div class="listrow">'+ib("useDefault","標準に設定","star",v,s.defaultPersona===v)+
+    entry(v?"editPersona":"standard",title,sub,"",v)+'</div>';
+  modal("夢主設定",hint("★ 標準　／　自動適用は一致する条件が多い順、同数なら上から優先")+
+    row("","共通・作品別","作品ごとの設定を加算")+
+    s.personas.map(p=>row(p.id,p.name,p.auto?["自動",p.work,s.cast.find(c=>c.id===p.char)?.name,SEED.worlds[p.world]?.label,s.stages.find(t=>t.id===p.stage)?.title].filter(Boolean).join(" ／ "):"")).join(""),
+    main("editPersona","プロフィールを追加","plus"),settings);
+}
+function editPersona(v,duplicate=false){
+  const p=s.personas.find(p=>p.id===v)||{};
+  const key=duplicate?"":v;
+  modal("プロフィール",input("nickname","プロフィール名",(p.name||"")+(duplicate?"のコピー":""))+
+    area("bio","夢主設定",p.body,7,"名前・年齢・性別・身長・口調・経歴など自由に")+
+    check("auto","条件が合うときに自動適用",!duplicate&&p.auto)+
+    '<div id="conditions">'+select("work","作品",workOptions(),p.work)+
+    select("char","キャラクター",[],p.char)+select("personaWorld","世界観",[["","すべて"],...worldOptions()],p.world)+
+    select("stage","舞台",[["","すべて"],...stageOptions().slice(1)],p.stage)+'</div>',
+    (key?btn("removePersona","削除","trash","danger",key)+btn("clonePersona","複製","copy","border",key):"")+main("savePersona","保存","check",key),personas);
+  function chars(selected){
+    $("#char").innerHTML=opts([["","すべて"],...s.cast.filter(c=>!val("work")||val("work")===c.work).map(c=>[c.id,nameOf(c)+" ／ "+workOf(c)])],selected);
+  }
+  $("#work").onchange=()=>chars("");
+  chars(p.char);
+  const toggle=()=>$("#conditions").hidden=!$("#auto").checked;
+  $("#auto").onchange=toggle;toggle();
+  watchEdits("nickname","bio","auto","work","char","personaWorld","stage");
+}
+function preference(x,status){
+  const k=context.k,map={...s.prefs[k],[x]:status};
+  if(s.prefs[k]?.[x]===status)delete map[x];
+  s.prefs[k]=map;commit();pickList();
+}
+const cardFields=["基本情報","一人称・二人称・呼称","原作で確認できる特徴","口調・語彙","価値観・判断基準","対人関係・距離感","長所・欠点・弱み","趣味・習慣・生活感","個人的なキャラクター解釈","避けてほしい解釈"];
+Object.assign(actions,{
+  personas,editPersona:v=>editPersona(v),clonePersona:v=>{if(canDismiss())editPersona(v,true)},
+  useDefault:v=>{s.defaultPersona=v;commit();personas()},
+  removePersona:v=>{
+    if(!confirm("このプロフィールを削除しますか？"))return;
+    s.personas=s.personas.filter(x=>x.id!==v);
+    if(s.defaultPersona===v)s.defaultPersona="";
+    commit();personas();
+  },
+  savePersona:v=>{
+    const item={id:v||id(),name:val("nickname"),body:val("bio"),auto:$("#auto").checked,work:val("work"),char:val("char"),world:val("personaWorld"),stage:val("stage")};
+    if(!item.name||!item.body)throw Error("名前と設定を入力してください");
+    if(item.auto&&!(item.work||item.char||item.world||item.stage))throw Error("自動適用の条件を選択してください");
+    if(v)Object.assign(s.personas.find(p=>p.id===v),item);else s.personas.push(item);
+    commit();personas();
+  },
+  prefer:x=>preference(x,"fav"),rest:x=>preference(x,"rest"),
+  insertCard:()=>{
+    const el=$("#memo");
+    for(const title of cardFields)if(!el.value.includes("【"+title+"】"))el.value+=(el.value?"\n\n":"")+"【"+title+"】\n";
+    el.focus();
+  }
+});
+
 function profile(standard=false,selected=findChar(s).work){
   const p=standard?{common:s.hero,work:s.byWork[selected]||""}:profiles(s);
   modal(standard?"標準の夢主設定":"今回の夢主設定",hint(standard?"共通設定に、選んだキャラの作品別設定が加わります。":"今回の条件だけに適用します。キャラが変わると標準に戻ります。")+
-    area("common","共通の夢主設定",p.common,6)+
+    (standard?"":select("once","今回のプロフィール",[["","適用中　"+profileLabel()],["base","共通・作品別"],...s.personas.map(p=>[p.id,p.name])]))+
+    area("common",standard?"共通の夢主設定":"夢主設定",p.common,6)+
     (standard?select("work","作品",pairs(works()),selected):"")+area("personal",standard?"作品別の設定":selected,p.work,4),
-    (standard?"":btn("profileReset","標準に戻す"))+main("profileSave","保存する"),standard?settings:null);
+    (standard?"":btn("profileReset","標準に戻す"))+main("profileSave","保存する"),standard?personas:null);
   watchEdits("common","personal");
   context.standard=standard;context.byWork={...s.byWork};context.selected=selected;
+  if(!standard)$("#once").onchange=()=>{
+    if(!canDismiss()){$("#once").value=context.once||"";return}
+    const v=val("once"),saved=s.personas.find(x=>x.id===v);
+    context.once=v;
+    $("#common").value=saved?saved.body:v?s.hero:p.common;
+    $("#personal").value=saved?"":v?s.byWork[selected]||"":p.work;
+    watchEdits("common","personal");
+  };
   if(standard)context.dirty=()=>val("common")!==s.hero.trim()||
     Object.entries({...context.byWork,[context.selected]:val("personal")}).some(([key,text])=>text!==(s.byWork[key]||""));
   if(standard)$("#work").onchange=()=>{
@@ -371,6 +443,7 @@ function notes(char=s.draft.character,parent=null){
 function editNote(v){
   const {char,parent}=context,n=s.notes.find(n=>n.id===v)||{char,enabled:true};
   modal("カルテのメモ",input("title","見出し",n.title,"例　自分の解釈・好意の示し方")+area("memo","内容",n.body,6)+
+    btn("insertCard","記入例の見出しを追加","plus","chip")+
     select("scope","適用範囲",[["","すべての世界観"],...worldOptions(),...stageOptions().slice(1)],n.stage||n.world||"")+
     check("enabled","条件が合うときに使う",n.enabled),
     (v?btn("deleteNote","削除","trash","danger",v):"")+main("saveNote","保存する","check",v),()=>notes(char,parent));
@@ -382,7 +455,7 @@ function currentPrompt(){
 function promptView(){
   const base=compose(s),value=currentPrompt();
   modal("プロンプトを確認",'<div class="line spread"><div class="grow">'+select("model","出力先AI",Object.entries(targets),s.model)+'</div><div class="grow">'+check("wrap","コードブロック",s.wrap)+'</div></div>'+
-    '<p class="hint" style="margin:12px 0">'+esc([nameOf(findChar(s)),stageOf(s)?.title||SEED.worlds[s.world].label,"カルテ・補足 "+notesFor(s).length+"件"].join("　/　"))+'</p>'+
+    '<p class="hint" style="margin:12px 0">'+esc([nameOf(findChar(s)),profileLabel(),recipe(s).age,s.draft.recipe?"復元した文章設定":"",stageOf(s)?.title||SEED.worlds[s.world].label,"カルテ・補足 "+notesFor(s).length+"件"].join("　/　"))+'</p>'+
     (conflict()?'<p class="warning">'+esc(conflict())+'</p>':"")+
     area("result","完成文（直接編集できます）",value,12)+'<div class="flex spread"><small id="length"></small>'+btn("toCondition","今回の条件を見る","down","chip")+btn("rebuild","再生成","roll","chip")+'</div>'+hint("手編集はこの条件の間だけ有効です。残したい文は本棚に保存してください。"),
     btn("save","保存","bookmark")+main("copy","コピー","copy"));
@@ -428,16 +501,17 @@ Object.assign(actions,{
   profileReset:()=>{delete s.draft.personal;finish("標準の夢主に戻しました")},
   profileSave:()=>{
     if(context.standard){s.hero=val("common");s.byWork={...context.byWork,[context.selected]:val("personal")};commit();back();message("標準設定を更新しました")}
-    else{s.draft.personal={common:val("common"),work:val("personal")};finish("今回の夢主設定を反映しました")}
+    else{s.draft.personal={common:val("common"),work:val("personal"),label:s.personas.find(x=>x.id===val("once"))?.name||"個別設定"};finish("今回の夢主設定を反映しました")}
   },
   extra,extraSave:()=>{s.draft.sub=val("sub");s.draft.free=val("free");finish()},
   clearExtra:()=>{$("#sub").value="";$("#free").value=""},
   notes:()=>notes(),charNotes:v=>{if(!canDismiss())return;const prev=context.prev;notes(v,()=>characters(true,prev))},
   noteToggle:v=>{const n=s.notes.find(n=>n.id===v);n.enabled=!n.enabled;commit();notes(context.char,context.parent)},
   editNote,saveNote:v=>{
-    if(!val("memo"))throw Error("内容を入力してください");
+    const memo=val("memo").split(/\n(?=【)/).filter(part=>!cardFields.some(t=>part.trim()==="【"+t+"】")).join("\n").trim();
+    if(!memo)throw Error("内容を入力してください");
     const scope=val("scope"),n=context.n;
-    Object.assign(n,{id:v||id(),title:val("title")||"メモ",body:val("memo"),enabled:$("#enabled").checked,world:Object.hasOwn(SEED.worlds,scope)?scope:"",stage:s.stages.some(t=>t.id===scope)?scope:""});
+    Object.assign(n,{id:v||id(),title:val("title")||"メモ",body:memo,enabled:$("#enabled").checked,world:Object.hasOwn(SEED.worlds,scope)?scope:"",stage:s.stages.some(t=>t.id===scope)?scope:""});
     if(!v)s.notes.push(n);commit();back();
   },
   deleteNote:v=>{if(confirm("このメモを削除しますか？")){s.notes=s.notes.filter(n=>n.id!==v);commit();back()}},
@@ -517,8 +591,8 @@ Object.assign(actions,{
   exportBook:v=>{const b=s.books.find(b=>b.id===v);download("yume-"+v+".txt",[b.name,b.body,b.memo,b.prompt].filter(Boolean).join("\n\n"),"text/plain")}
 });
 function settings(){
-  modal("設定",stack(entry("standard","夢主設定","共通・作品別のプロフィール","user")+
-    entry("writing","文章とプロンプト",targets[s.model]+" 向け・固定文・文章の好み","pen")+
+  modal("設定",stack(entry("personas","夢主設定",profileLabel(),"user")+
+    entry("writing","文章とプロンプト",[recipe(s).age,recipe(s).voice,recipe(s).size,recipe(s).pov].join(" ／ "),"pen")+
     entry("pools","ガチャ候補",fields.map(k=>labels[k]+" "+s.pools[k].length).join(" ／ "),"spark")+
     entry("stages","舞台設定",s.stages.length+"種類の舞台を編集","globe")+
     entry("backup","データ管理","バックアップ・旧版からの読み込み","file"))+
@@ -526,12 +600,19 @@ function settings(){
 }
 function writing(){
   modal("文章とプロンプト",select("model","出力先AI",Object.entries(targets),s.model)+check("wrap","小説をコードブロックで囲む",s.wrap)+
-    area("style","文章の好み",s.style,4,"視点、長さ、好きな描写、避けたい表現など")+
+    Object.entries(formats).map(([k,[title,items]])=>select(k,title,pairs([...Object.keys(items),...(k==="age"?[]:["カスタム"])]),recipe(s)[k])+
+      (k==="age"?"":'<div id="'+k+'Box">'+input(k+"Text",title+"の指定",recipe(s)[k+"Text"])+'</div>')).join("")+
+    area("style","文章の好み",recipe(s).style??s.style,4,"視点、長さ、好きな描写、避けたい表現など")+
+    area("avoid","本文で避けてほしい要素",s.avoid,2)+
     area("base","固定プロンプト",s.base,10)+hint("第8章の {{ここにキャラクター…}} を残すと、そこに条件が入ります。目印がなければ末尾に追加します。")+
-    '<div class="flex">'+btn("defaultBase","標準 Ver."+promptRevision+" に戻す","roll","chip")+'</div>'+
+    '<div class="flex">'+btn("defaultBase","標準 Ver."+promptRevision+" に戻す","roll","chip")+btn("oldBase","Ver.0.2.2","","chip")+'</div>'+
     (s.templates.length?select("version","過去の固定文",[["","過去の文を読み込む"],...s.templates.map((t,i)=>[String(i),date(t.time)+"　"+t.base.slice(0,24)])]):""),
     main("saveWriting","保存する"),settings);
-  watchEdits("style","base","model","wrap");
+  for(const k of ["voice","size","pov"]){
+    const toggle=()=>$("#"+k+"Box").hidden=val(k)!=="カスタム";
+    $("#"+k).onchange=toggle;toggle();
+  }
+  watchEdits("avoid","style","base","model","wrap","age","voice","size","pov","voiceText","sizeText","povText");
   if($("#version"))$("#version").onchange=()=>{if(val("version"))$("#base").value=s.templates[+val("version")].base};
 }
 function pools(k="relationship"){
@@ -570,14 +651,21 @@ function backup(){
   };
 }
 Object.assign(actions,{
-  settings,writing,defaultBase:()=>{$("#base").value=SEED.base},
+  settings,writing,oldBase:()=>{$("#base").value=SEED.base},defaultBase:()=>{$("#base").value=standardBase},
   saveWriting:()=>{
     if(!val("base"))throw Error("固定文を入力してください");
+    const f={};
+    for(const k of Object.keys(formats)){
+      f[k]=val(k);
+      if(k!=="age")f[k+"Text"]=val(k+"Text");
+    }
+    if(!validFormat(f))throw Error("カスタムの内容を入力してください");
+    s.avoid=val("avoid");s.format=f;delete s.draft.recipe;
     if(s.base.trim()!==val("base"))s.templates=[{base:s.base,time:Date.now()},...s.templates].slice(0,10);
     s.base=val("base");s.style=val("style");s.model=val("model");s.wrap=$("#wrap").checked;commit();back();message("保存しました")
   },
   pools:()=>pools(),poolTab:v=>{if($("#pool").value===s.pools[context.k].join("\n")||confirm("未保存の変更を破棄して切り替えますか？"))pools(v)},
-  poolReset:()=>{$("#pool").value=SEED.pools[context.k].join("\n")},
+  poolReset:()=>{$("#pool").value=stockPools()[context.k].join("\n")},
   savePool:()=>{const pool=unique(val("pool").split("\n").map(x=>x.trim()).filter(Boolean));
     if(!pool.length)throw Error("候補を1件以上入力してください");
     s.pools[context.k]=pool;s.filter.categories[context.k]="";commit();back();message("候補を保存しました")},
@@ -593,7 +681,7 @@ Object.assign(actions,{
 function twist(skip=[]){
   const list=suggestions(s.draft,skip);
   const chosen=s.draft.twist;
-  modal("物語にひとひねり",(chosen?'<div class="box gold">'+esc(chosen)+'</div>':hint(s.draft.situation||s.draft.relationship))+'<div class="stack" style="margin:16px 0">'+list.map((t,i)=>entry("useTwist",t,"",["moon","heart","spark"][i],t)).join("")+'</div>'+hint("ひとつ選ぶとプロンプトに加わります。シチュエーションを変えると外れます。"),
+  modal("物語にひとひねり",(chosen?'<div class="box gold">'+esc(chosen)+'</div>':hint(s.draft.situation||s.draft.relationship))+'<div class="stack" style="margin:16px 0">'+list.map((t,i)=>entry("useTwist",t,"",["moon","heart","spark"][i],t)).join("")+'</div>'+hint("ひとつ選ぶとプロンプトに加わります。条件に合わなくなると外れます。"),
     (chosen?btn("untwist","外す","close"):"")+btn("nextTwist","別の案を見る","roll"));
   context.list=list;
 }
