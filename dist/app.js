@@ -135,7 +135,7 @@ function render(changed=[]){
       '<div class="rowtools">'+ib("lock",t+(lock?"の固定を解除":"を固定"),lock?"lock":"unlock",k,lock)+
       ib("reroll",t+"を引き直す","roll",k,false,lock)+'</div></div>';
   }).join("");
-  fitConditions();
+  fitRows();
   const twist=s.draft.twist;
   $('[data-act="twist"]').classList.toggle("on",!!twist);
   $('.tools [data-act="extra"]').classList.toggle("on",!!(s.draft.free||s.draft.sub));
@@ -695,7 +695,15 @@ Object.assign(actions,{
 function shortWork(c){
   return c?.series?.length>12?c.work:workOf(c);
 }
-const resizeRows=new ResizeObserver(fitConditions);
+// A cached HTML page may still load app.js without the new typography helper.
+function fitRows(){
+  if(typeof fitConditions==="function")return fitConditions();
+  for(const node of document.querySelectorAll(".condition")){
+    const line=parseFloat(getComputedStyle(node).lineHeight);
+    node.style.webkitLineClamp=Math.max(1,Math.floor((node.closest(".row").clientHeight-4)/line));
+  }
+}
+const resizeRows=new ResizeObserver(fitRows);
 resizeRows.observe($("#rows"));
-document.fonts?.ready.then(fitConditions);
+document.fonts?.ready.then(fitRows);
 init();
