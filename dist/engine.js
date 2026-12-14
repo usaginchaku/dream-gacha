@@ -8,9 +8,12 @@ const id=()=>crypto.randomUUID();
 const defaultFilter=()=>({work:"",series:"",tag:"",favorites:false,min:"",max:"",categories:{}});
 const castRevision=3;
 const promptRevision="0.2.3";
+const wordingRevision=2;
+const legacyHero=SEED.hero.replace("ネームレスの夢主","ネームレス主人公");
+const dreamProfile=text=>text===legacyHero?SEED.hero:text;
 const openingDraft={character:"pack-9c9b4c3a7445ca",relationship:"両片想い",situation:"夕立に降られ、軒先で肩を寄せて雨宿りする",mood:"じれったい",extra:"手や指先の接触を印象的に描く",free:"",sub:""};
 const initial=()=>({
-  openingRevision:2,bondRevision:1,wordingRevision:1,
+  openingRevision:2,bondRevision:1,wordingRevision,
   promptRevision,
   castRevision,cast:copy(CAST),pools:stockPools(),world:"canon",stage:"",stages:copy(SEED.stages),
   hero:"ネームレスの夢主。性別・外見を一律に決めず、状況に自然な言動を描く。",
@@ -22,7 +25,9 @@ const initial=()=>({
 const findChar=(s,d=s.draft)=>s.cast.find(c=>c.id===d.character);
 const stageOf=s=>s.stages.find(t=>t.id===s.stage);
 const nameOf=c=>c?.name.replace(/[（(]成人版[）)]$/,"").replace("・成人版）","）")||"未選択";
-const workOf=c=>[c?.work,c?.series].filter(Boolean).join("  /  ");
+// Keep the original lookup keys for filters and preset links.
+const canonLabel=x=>x==="主人公"?"原作主人公":x;
+const workOf=c=>[c?.work,canonLabel(c?.series)].filter(Boolean).join("  /  ");
 const rules=Object.fromEntries(fields.map(k=>[k,SEED.rules[k].map(([name,src])=>[name,new RegExp(src)])]));
 const category=(k,x)=>rules[k].find(([name,re])=>re.test(x))?.[0]||(k==="situation"?"日常":"その他");
 function fitsHeight(c,f){
@@ -143,7 +148,7 @@ function compose(s){
   const chunks=[];
   function add(title,x){if(x?.trim())chunks.push("【"+title+"】\n"+x.trim())}
   add("キャラ",c.name);
-  add("作品",c.work);add("部・シリーズ",c.series);
+  add("作品",c.work);add("部・シリーズ",canonLabel(c.series));
   add("身長",promptHeight(c));
   const f=recipe(s);
   addFormat(f,add);
@@ -178,28 +183,39 @@ function compose(s){
   if(!inserted)prompt+="\n\n"+conditions;
   return [prompt,assists[s.model]].filter(Boolean).join("\n\n").trim();
 }
-function reviseDraft(d){
-  for(const k of fields)d[k]=revisedLabel(k,d[k]);
-  // Only split structured, partially pinned relationships. Free prose is opaque.
-  if(d.bondPins?.length&&bondParts(d.relationship))
-    d.relationship=d.relationship.split("。").map(x=>revisedLabel("relationship",x)).join("。");
-  if(twistChanges.has(d.twist))d.twist=twistChanges.get(d.twist);
+function reviseDraft(d,revision){
+  if(!revision){
+    for(const k of fields)d[k]=revisedLabel(k,d[k]);
+    if(twistChanges.has(d.twist))d.twist=twistChanges.get(d.twist);
+  }
+  d.relationship=dreamBond(d.relationship);
+  if(d.personal?.common===legacyHero)d.personal={...d.personal,common:SEED.hero};
+}
+function reusableDraft(snap){
+  const d={...snap.draft};
+  if(snap.wordingRevision!==wordingRevision)reviseDraft(d,snap.wordingRevision);
+  return d;
 }
 function upgradeWording(s){
-  if(s.wordingRevision)return;
-  for(const k of fields){
-    s.pools[k]=unique(s.pools[k].map(x=>revisedLabel(k,x)));
+  if(s.wordingRevision===wordingRevision)return;
+  s.hero=dreamProfile(s.hero);
+  for(const k of s.wordingRevision?["relationship"]:fields){
+    const update=x=>{
+      const label=s.wordingRevision?x:revisedLabel(k,x);
+      return k==="relationship"?dreamBond(label):label;
+    };
+    s.pools[k]=unique(s.pools[k].map(update));
     const prefs=s.prefs[k];
     if(!prefs)continue;
     for(const before of Object.keys(prefs)){
-      const after=revisedLabel(k,before);
+      const after=update(before);
       if(before===after)continue;
       prefs[after]??=prefs[before];
       delete prefs[before];
     }
   }
-  reviseDraft(s.draft);
-  s.wordingRevision=1;
+  reviseDraft(s.draft,s.wordingRevision);
+  s.wordingRevision=wordingRevision;
 }
 function snapshot(s,d=s.draft){
   return {wordingRevision:s.wordingRevision,draft:copy(d),profile:copy(profiles(s,d)),format:copy(recipe(s,d)),world:s.world,stage:s.stage,locks:copy(s.locks),character:copy(findChar(s,d)),time:Date.now()};
@@ -212,18 +228,21 @@ function canRestore(s,snap){
   return removedIds.has(key)?s.cast.some(c=>c.id===replacement(key)):!!(findChar(s,snap.draft)||snap.character?.id);
 }
 function restore(s,snap){
-  const d=copy(snap.draft);
+  const d=copy(reusableDraft(snap));
   if(!canRestore(s,snap))throw Error("この条件に対応するキャラは登録されていません");
   d.character=replacement(d.character);
   if(!findChar(s,d))s.cast.push({tags:[],...copy(snap.character)});
   delete d.preset;
   delete d.recipe;
-  if(!snap.wordingRevision)reviseDraft(d);
   checkTwist(d);
   s.draft=d;s.stage=snap.stage||"";s.locks=copy(snap.locks);
   s.world=stageOf(s)?.worldMode||snap.world;
   if(snap.format&&JSON.stringify(snap.format)!==JSON.stringify(recipe(s)))d.recipe=copy(snap.format);
-  if(snap.profile&&JSON.stringify(profiles(s))!==JSON.stringify(snap.profile))d.personal=copy(snap.profile);
+  if(snap.profile){
+    const profile=copy(snap.profile);
+    if(snap.wordingRevision!==wordingRevision)profile.common=dreamProfile(profile.common);
+    if(JSON.stringify(profiles(s))!==JSON.stringify(profile))d.personal=profile;
+  }
 }
 // Apply only this release's changes once, including to pre-revision-2 backups.
 function refreshCast(s){

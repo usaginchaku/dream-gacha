@@ -619,7 +619,8 @@ test("旧候補だけを差し替え、お休み・自由文・本棚・関係�
   assert.equal(s.books[0].prompt,"当時の文章");
   assert.deepEqual(candidates(s,"relationship"),["自由文の二人"]);
   assert.equal(draw(s,"relationship")[0].relationship,"自由文の二人");
-  assert.equal(draw(validate(locked))[0].relationship,bonds.oldMeeting);
+  assert.equal(draw(validate(locked))[0].relationship,"初対面 ＋ 夢主だけ恋心を自覚済み");
+  assert.match(compose(locked),/物語中の変化/);
 });
 test("通常・3連・個別は候補をそのまま1件だけ使い、プロンプトにも属性を足さない",()=>{
   const s=initial();
@@ -703,4 +704,32 @@ test("旧版の文言だけ更新し、好み・固定・自由文・保存済�
   t.draft.situation=old;t.pools.situation=[old];t.history.push(snapshot(t));
   validateImport(t);restore(t,t.history.at(-1));
   assert.equal(t.draft.situation,old);assert.deepEqual(t.pools.situation,[old]);
+});
+test("旧プロフィールと複合関係の呼称を統一し、表示と復元で保存原文を変えない",()=>{
+  const {legacyHero,reusableDraft}=new Function(source+'\nreturn {legacyHero,reusableDraft}')();
+  const s=initial();s.wordingRevision=1;s.hero=legacyHero;
+  const old="幼なじみ。主人公側の片想い",next="幼なじみ。夢主側の片想い";
+  s.pools.relationship=[old,"主人公は物語の語り手"];
+  s.prefs.relationship={[old]:"fav"};
+  s.draft.relationship=old;s.locks.relationship=true;
+  const snap=snapshot(s);s.history.push(snap);
+  validateImport(s);
+  assert.equal(s.hero,SEED.hero);
+  assert.equal(s.draft.relationship,next);assert.equal(s.locks.relationship,true);
+  assert.deepEqual(s.pools.relationship,[next,"主人公は物語の語り手"]);
+  assert.equal(s.prefs.relationship[next],"fav");
+  assert.equal(reusableDraft(snap).relationship,next);
+  restore(s,snap);assert.doesNotMatch(compose(s),/主人公/);
+  assert.equal(snap.draft.relationship,old);assert.equal(snap.profile.common,legacyHero);
+  s.wordingRevision=1;s.hero=legacyHero+"追記";s.draft.personal={common:"主人公は私",work:""};
+  validate(s);assert.equal(s.hero,legacyHero+"追記");assert.match(compose(s),/主人公は私/);
+});
+test("夢主と原作主人公を区別し、部とタグの検索キーを維持",()=>{
+  const s=initial(),c=s.cast.find(x=>x.series==="主人公"&&!x.archived);
+  s.draft.character=c.id;s.filter.series="主人公";
+  assert.ok(candidates(s,"character").includes(c.id));
+  assert.match(compose(s),/【部・シリーズ】\n原作主人公/);
+  s.filter.series="";s.filter.tag="主人公";
+  assert.ok(candidates(s,"character").length);
+  assert.doesNotMatch(compose(s).replaceAll("原作主人公",""),/主人公/);
 });

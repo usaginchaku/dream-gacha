@@ -90,7 +90,7 @@ const starts=/初対面|初めて顔を合わせ|初めて出会|初めて会う
 const together=/恋人同士|の恋人|遠距離恋人|付き合っている|婚約者|新婚|恋人になった/;
 function timeline(rel,scene){
   const note=bondTimeline(rel);
-  if(note&&rel!==oldMeeting)return note;
+  if(note&&rel!==oldMeeting&&rel!==meetingWithCrush)return note;
   const parts=rel.split(/\s*[＋+]\s*/);
   if(starts.test(rel+scene)&&/だけ.*自覚|片想い/.test(rel))
     return "初対面から始め、指定の恋心を自覚するまでを物語中の変化として描く。結末で両想いにする必要はない。";

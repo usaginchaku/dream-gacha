@@ -189,12 +189,12 @@ function applyDraw(d){
   remember();s.draft=d;close();commit(changed);
 }
 function summary(x){
-  const d=x.draft;
+  const d=reusableDraft(x);
   return [nameOf(x.character),d.relationship,d.mood,d.extra,d.twist].filter(Boolean).join("  ·  ");
 }
 function choices(list,isHistory){
   modal(isHistory?"ガチャ履歴":"3連ガチャ",
-    '<div class="stack" style="margin-top:14px">'+(list.map((x,i)=>isHistory&&!canRestore(s,x)?hint(summary(x)+"（登録終了）"):entry("useChoice",x.draft.situation||"シチュ指定なし",(isHistory?date(x.time)+"　":"")+summary(x),"spark",i)).join("")||hint("ガチャを回すと、ここに前の結果が残ります。"))+'</div>',isHistory?"":main("three","もう一度3連","roll"));
+    '<div class="stack" style="margin-top:14px">'+(list.map((x,i)=>isHistory&&!canRestore(s,x)?hint(summary(x)+"（登録終了）"):entry("useChoice",reusableDraft(x).situation||"シチュ指定なし",(isHistory?date(x.time)+"　":"")+summary(x),"spark",i)).join("")||hint("ガチャを回すと、ここに前の結果が残ります。"))+'</div>',isHistory?"":main("three","もう一度3連","roll"));
   context.list=list;context.isHistory=isHistory;
 }
 Object.assign(actions,{
@@ -219,7 +219,7 @@ async function init(){
   document.querySelector("main").inert=true;
   try{
     const data=await transact();
-    const migrateData=data&&(!data.bondRevision||!data.wordingRevision||data.castRevision!==castRevision||data.promptRevision!==promptRevision);
+    const migrateData=data&&(!data.bondRevision||data.wordingRevision!==wordingRevision||data.castRevision!==castRevision||data.promptRevision!==promptRevision);
     s=validate(data||initial());
     storageReady=true;
     if(updateOpening(s)||migrateData)storeState().catch(e=>message(e.message));
@@ -228,6 +228,7 @@ async function init(){
   loading=false;document.querySelector("main").inert=false;render();
 }
 const works=()=>unique(s.cast.map(c=>c.work).filter(Boolean));
+const canonPairs=list=>list.map(x=>[x,canonLabel(x)]);
 const pairs=list=>list.map(x=>[x,x]);
 const workOptions=()=>[["","すべての作品"],...pairs(works())];
 const worldOptions=()=>Object.entries(SEED.worlds).map(([v,w])=>[v,w.label]);
@@ -248,7 +249,7 @@ function filters(){
   const f=s.filter;
   modal("ガチャの絞り込み",hint("固定した項目はそのまま残ります。設定は次の抽選から適用されます。")+
     select("work","作品",workOptions(),f.work)+select("series","部・シリーズ",[],f.series)+
-    select("tag","キャラのタグ",[["","すべて"],...pairs(unique(s.cast.flatMap(c=>c.tags)).sort())],f.tag)+
+    select("tag","キャラのタグ",[["","すべて"],...canonPairs(unique(s.cast.flatMap(c=>c.tags)).sort())],f.tag)+
     '<div class="line"><div class="grow">'+input("min","身長の下限（cm）",f.min,"指定なし","number")+'</div><div class="grow">'+input("max","上限（cm）",f.max,"指定なし","number")+'</div></div>'+
     check("fav","お気に入りのキャラだけ",f.favorites)+'<div id="count" class="gold"></div><h3>カテゴリー</h3>'+
     fields.map(k=>select(k,labels[k],[["","すべて"],...pairs(unique(s.pools[k].map(x=>category(k,x))))],f.categories[k])).join(""),
@@ -256,7 +257,7 @@ function filters(){
   const refresh=()=>{
     const ff=readFilter();
     if(context.work!==ff.work){
-      $("#series").innerHTML=opts([["","すべて"],...pairs(unique(s.cast.filter(c=>!ff.work||ff.work===c.work).map(c=>c.series).filter(Boolean)))],context.work===undefined?f.series:"");
+      $("#series").innerHTML=opts([["","すべて"],...canonPairs(unique(s.cast.filter(c=>!ff.work||ff.work===c.work).map(c=>c.series).filter(Boolean)))],context.work===undefined?f.series:"");
       context.work=ff.work;ff.series=val("series");
     }
     $("#count").textContent="抽選対象　"+candidates(s,"character",ff).length+"人";
@@ -369,7 +370,7 @@ function characters(manage,prev={}){
 function charList(){
   const {manage,tab,limit}=context,q=val("query"),w=val("work");
   $("#tabs").innerHTML=Object.entries({active:"抽選対象",fav:"お気に入り",rest:"お休み"}).map(([v,t])=>chip("charTab",t,v,v===tab)).join("");
-  const list=s.cast.filter(c=>(!w||c.work===w)&&(tab==="fav"&&c.favorite&&(manage||!c.archived)||tab==="active"&&!c.archived||tab==="rest"&&c.archived)&&matches([c.name,c.work,c.series,...c.tags].join(" "),q)).sort((a,b)=>Number(b.favorite)-Number(a.favorite)||Number(a.archived)-Number(b.archived));
+  const list=s.cast.filter(c=>(!w||c.work===w)&&(tab==="fav"&&c.favorite&&(manage||!c.archived)||tab==="active"&&!c.archived||tab==="rest"&&c.archived)&&matches([c.name,c.work,canonLabel(c.series),...c.tags.map(canonLabel)].join(" "),q)).sort((a,b)=>Number(b.favorite)-Number(a.favorite)||Number(a.archived)-Number(b.archived));
   context.found=list;
   $("#count").textContent=list.length+"人"+(manage?"":"　選択して固定");
   $("#list").innerHTML=list.slice(0,limit).map(c=>{
@@ -436,7 +437,7 @@ Object.assign(actions,{
   setChar:v=>{remember();if(v!==s.draft.character)resetCharacterSettings(s.draft);s.draft.character=v;findChar(s).archived=false;s.locks.character=true;finish()}
 });
 const profileLabel=()=>(s.draft.personal?"今回のみ　":"")+(profiles(s).label||"個別設定");
-const scopeLabel=p=>[p.work,p.series,p.char&&(s.cast.find(c=>c.id===p.char)?.name||"未登録キャラ"),
+const scopeLabel=p=>[p.work,canonLabel(p.series),p.char&&(s.cast.find(c=>c.id===p.char)?.name||"未登録キャラ"),
   SEED.worlds[p.world]?.label,s.stages.find(t=>t.id===p.stage)?.title].filter(Boolean).join(" ／ ");
 function scopeForm(p){
   return check("auto","条件が合うときに自動適用",p.auto)+
@@ -456,7 +457,7 @@ function bindScope(p){
     const work=val("work");
     const list=work?unique(s.cast.filter(c=>c.work===work).map(c=>c.series).filter(Boolean)):[];
     $("#seriesBox").hidden=!list.length;
-    $("#series").innerHTML=opts([["","すべて"],...pairs(list)],selected);
+    $("#series").innerHTML=opts([["","すべて"],...canonPairs(list)],selected);
   }
   $("#work").onchange=()=>{series("");chars("")};
   $("#series").onchange=()=>chars("");
@@ -735,7 +736,7 @@ function shelf(){
 function libraryList(){
   const tab=context.tab;
   $("#tabs").innerHTML=Object.entries({all:"すべて",idea:"条件",story:"小説",fav:"お気に入り"}).map(([k,v])=>chip("bookTab",v,k,tab===k)).join("");
-  const list=s.books.filter(b=>(tab==="all"||tab==="idea"&&!b.body||tab==="story"&&b.body||tab==="fav"&&b.favorite)&&matches([b.name,b.snap.character?.name,b.snap.character?.work,b.body,b.memo,b.snap.draft.situation].join(" "),val("query")));
+  const list=s.books.filter(b=>(tab==="all"||tab==="idea"&&!b.body||tab==="story"&&b.body||tab==="fav"&&b.favorite)&&matches([b.name,b.snap.character?.name,b.snap.character?.work,b.body,b.memo,b.snap.draft.situation,reusableDraft(b.snap).situation].join(" "),val("query")));
   $("#list").innerHTML=list.map(b=>entry("read",b.name,[date(b.snap.time),b.body?b.body.length+"字":"条件",nameOf(b.snap.character)].join("　"),b.favorite?"star":b.body?"book":"bookmark",b.id)).join("")||hint(s.books.length?"該当する記録はありません。":"ガチャ結果を保存すると、ここに並びます。");
 }
 function read(v){
@@ -744,7 +745,7 @@ function read(v){
   modal(b.body?"小説":"保存した条件",'<h3>'+esc(b.name)+'</h3>'+hint(date(b.snap.time)+"　"+workOf(b.snap.character))+
     '<div class="flex">'+btn("save",b.body?"編集":"小説を追加","pen","chip",v)+btn("exportBook","書き出し","file","chip",v)+btn("deleteBook","削除","trash","chip danger",v)+'</div>'+
     (b.memo?'<div class="box">'+esc(b.memo)+'</div>':"")+(b.body?'<article class="reader">'+esc(b.body)+'</article>':"")+
-    '<div class="box">'+esc(b.snap.draft.situation)+hint(summary(b.snap))+(reusable?"":hint("キャラの登録がないため、この条件は再利用できません。"))+'</div><details><summary>保存時のプロンプト</summary>'+area("saved","",b.prompt,10)+'</details>',
+    '<div class="box">'+esc(reusableDraft(b.snap).situation)+hint(summary(b.snap))+(reusable?"":hint("キャラの登録がないため、この条件は再利用できません。"))+'</div><details><summary>保存時のプロンプト</summary>'+area("saved","",b.prompt,10)+'</details>',
     (reusable?btn("useBook","条件を使う","roll","border",v):"")+
     (b.prompt.trim()?main("copyBook","プロンプトをコピー","copy",v):""),shelf);
   $("#saved").readOnly=true;
@@ -890,7 +891,7 @@ Object.assign(actions,{
 
 // Keep the full series and unabridged conditions in the prompt and the editor.
 function workCaption(c){
-  const work=c?.work||"",series=c?.series?.length<=12?c.series:"";
+  const work=c?.work||"",series=c?.series?.length<=12?canonLabel(c.series):"";
   return '<small data-work="'+esc(work)+'" data-series="'+esc(series)+'">'+esc(series?workOf(c):work)+'</small>';
 }
 // A cached HTML page may still load app.js without the new typography helper.

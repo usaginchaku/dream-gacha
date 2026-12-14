@@ -4,6 +4,12 @@
 const bondLabels={time:"知り合ってから",role:"立場",close:"親しさ",dating:"交際",love:"恋心の向き",aware:"自分の恋心の自覚",read:"相手の気持ちの認識",state:"今の状況"};
 const bondKeys=Object.keys(bondLabels);
 const oldMeeting="初対面 ＋ 主人公だけ恋心を自覚済み";
+const meetingWithCrush=oldMeeting.replace("主人公","夢主");
+// Compound labels can predate the switch to 夢主. Only touch known bond parts.
+function dreamBond(text){
+  if(!text.includes("主人公")||!bondParts(text))return text;
+  return text.split(/(。| ＋ )/).map(x=>revisedLabel("relationship",x)).join("");
+}
 const meetingCrush="初対面。夢主は以前から相手に憧れていた";
 const extraBonds=[
   "初対面。キャラは以前から夢主に憧れていた","初対面。夢主だけが相手を知っていた",
@@ -110,7 +116,6 @@ function bondTimeline(text){
   }else if(p.time?.startsWith("手紙"))notes.push("交流は手紙だけで、今回が初めての対面。");
   if(p.aware||p.read||p.love)notes.push("物語の冒頭で、誰が誰に惹かれ、自分の恋心にどこまで気づき、相手の気持ちをどう捉えているかを区別する。描写は視点人物が知り得る範囲にとどめる。");
   if(p.aware?.includes("だけ"))notes.push("自覚していない側にも、まだ恋と気づかない好意がある。");
-  if(text.includes("主人公"))notes.push("主人公は夢主を指す。");
   return notes.join("");
 }
 function upgradeBonds(s){
@@ -122,7 +127,7 @@ function upgradeBonds(s){
     const prefs=s.prefs.relationship;
     if(prefs?.[oldMeeting]){prefs[meetingCrush]??=prefs[oldMeeting];delete prefs[oldMeeting]}
   }
-  if(s.draft.relationship===oldMeeting&&!s.locks.relationship)s.draft.relationship=meetingCrush;
+  if(s.draft.relationship===oldMeeting)s.draft.relationship=s.locks.relationship?meetingWithCrush:meetingCrush;
   s.bondRevision=1;
 }
 function bondPool(s){
