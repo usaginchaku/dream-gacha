@@ -219,7 +219,7 @@ async function init(){
   document.querySelector("main").inert=true;
   try{
     const data=await transact();
-    const migrateData=data&&(data.castRevision!==castRevision||data.promptRevision!==promptRevision);
+    const migrateData=data&&(!data.bondRevision||data.castRevision!==castRevision||data.promptRevision!==promptRevision);
     s=validate(data||initial());
     storageReady=true;
     if(updateOpening(s)||migrateData)storeState().catch(e=>message(e.message));
@@ -264,12 +264,87 @@ function filters(){
   body.querySelectorAll("input,select").forEach(e=>e.oninput=refresh);refresh();
 }
 function readFilter(){return {work:val("work"),series:val("series"),tag:val("tag"),favorites:$("#fav").checked,min:val("min"),max:val("max"),categories:Object.fromEntries(fields.map(k=>[k,val(k)]))}}
+function bondEditor(){
+  return '<details id="bondEditor"><summary>関係を細かく決める</summary>'+
+    '<div class="flex">'+btn("rollBond","まとめて引く","roll","chip")+
+    btn("clearBond","固定以外を外す","","chip")+'</div><div id="bondRows"></div><p class="hint" id="bondPreview" aria-live="polite"></p></details>';
+}
+function setupBonds(){
+  context.pins=new Set(s.draft.bondPins||[]);
+  context.parts=bondParts(val("text"));
+  $("#text").oninput=()=>{
+    const before=context.parts;
+    context.parts=bondParts(val("text"));
+    for(const k of context.pins)if(context.parts?.[k]!==before?.[k])context.pins.delete(k);
+    showBonds();
+  };
+  showBonds();
+}
+function showBonds(){
+  const {parts,pins}=context;
+  $("#bondPreview").textContent=val("text");
+  if(!parts){
+    $("#bondRows").innerHTML=hint("自由文を残す場合はそのまま反映できます。組み直すには「固定以外を外す」を押してください。");
+    return;
+  }
+  const pool=bondPool(s);
+  $("#bondRows").innerHTML=bondKeys.map(k=>{
+    const locked=pins.has(k),label=bondLabels[k];
+    const options=bondGroups[k].filter(x=>x===parts[k]||!bondConflict({...parts,[k]:x}));
+    const selectId="bond-"+k;
+    return '<div class="bondRow"><label for="'+selectId+'">'+label+'</label>'+
+      '<select id="'+selectId+'" '+(locked?"disabled":"")+'>'+opts([["","指定なし"],...pairs(options)],parts[k]||"")+'</select>'+
+      ib("pinBond",label+(locked?"の固定を解除":"を固定"),locked?"lock":"unlock",k,locked,!parts[k])+
+      ib("rerollBond",label+"を引き直す","roll",k,false,locked||!bondChoices(s,parts,k,pool).length)+'</div>';
+  }).join("");
+  for(const k of bondKeys)$("#bond-"+k).onchange=()=>{
+    const next={...parts,[k]:val("bond-"+k)};
+    if(bondConflict(next)){showBonds();message("先に関連する条件を外してください");return}
+    updateBonds(next);
+  };
+}
+function updateBonds(parts){
+  context.parts=parts;
+  $("#text").value=bondText(parts);
+  showBonds();
+}
+function keepPins(){
+  return Object.fromEntries([...context.pins].map(k=>[k,context.parts[k]]));
+}
+Object.assign(actions,{
+  pinBond:k=>{
+    if(context.pins.has(k))context.pins.delete(k);else context.pins.add(k);
+    showBonds();
+  },
+  rerollBond:k=>{
+    const list=bondChoices(s,context.parts,k);
+    if(!list.length)throw Error("ほかの候補がありません");
+    const x=weighted(list,x=>s.prefs.relationship?.[x]==="fav"?3:1);
+    updateBonds({...context.parts,[k]:x});
+  },
+  clearBond:()=>{
+    const pins=keepPins();
+    if(bondConflict(pins))throw Error("先に今の状況の固定を解除してください");
+    updateBonds(pins);
+  },
+  rollBond:()=>{
+    if(!context.parts)throw Error("自由文を外してから引いてください");
+    const draft={...s.draft,relationship:val("text"),bondPins:[...context.pins]};
+    const [next]=draw({...s,draft,locks:{...s.locks,relationship:false}},"relationship");
+    context.parts=bondParts(next.relationship);
+    $("#text").value=next.relationship;
+    showBonds();
+  }
+});
+
 function pick(k){
   if(k==="character")return characters(false);
-  modal(labels[k]+"を編集",area("text","今回の内容",s.draft[k],2,"空欄で指定なし")+check("fixed","次のガチャでも固定する",s.locks[k])+
+  modal(labels[k]+"を編集",area("text","今回の内容",s.draft[k],2,"空欄で指定なし")+check("fixed",k==="relationship"?"関係性を丸ごと固定":"次のガチャでも固定する",s.locks[k])+
+    (k==="relationship"?bondEditor():"")+
     '<h3>候補</h3>'+input("query","","","キーワードで検索","search")+
     '<div class="flex" id="category"></div><div class="stack" id="list"></div>',main("setValue","反映する","check",k));
   context.k=k;context.cat=s.filter.categories[k]||"";
+  if(k==="relationship")setupBonds();
   $("#query").oninput=pickList;pickList();
 }
 function pickList(){
@@ -335,8 +410,21 @@ Object.assign(actions,{
   filters,resetFilters:()=>{s.filter=defaultFilter();finish("絞り込みを解除しました")},
   setFilters:()=>{const f=readFilter();for(const k of keys)if(!s.locks[k]&&!candidates(s,k,f,s.locks.character?findChar(s):null).length)throw Error(labels[k]+"の候補がありません");s.filter=f;finish("次のガチャから適用します")},
   pick,cat:v=>{context.cat=v;pickList()},
-  useText:v=>{$("#text").value=v;actions.setValue(context.k)},
-  setValue:k=>{remember();s.draft[k]=val("text");checkTwist(s.draft);s.locks[k]=$("#fixed").checked;finish()},
+  useText:v=>{
+    if(context.pins?.size){
+      const p=bondParts(v),pins=keepPins();
+      if(!p||Object.keys(pins).some(k=>p[k]&&p[k]!==pins[k])||bondConflict({...p,...pins}))throw Error("先に関係の固定を解除してください");
+      v=bondText({...p,...pins});
+    }
+    $("#text").value=v;actions.setValue(context.k);
+  },
+  setValue:k=>{
+    remember();s.draft[k]=val("text");
+    if(k==="relationship"){
+      if(context.pins.size)s.draft.bondPins=[...context.pins];else delete s.draft.bondPins;
+    }
+    checkTwist(s.draft);s.locks[k]=$("#fixed").checked;finish();
+  },
   manage:()=>characters(true),charTab:v=>{context.tab=v;context.limit=50;charList()},
   fav:v=>{const c=s.cast.find(c=>c.id===v);c.favorite=!c.favorite;commit();charList()},
   more:()=>{context.limit+=70;charList()},

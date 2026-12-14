@@ -1,7 +1,7 @@
 const {readFileSync} = require('node:fs');
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
-const source = ['cast','seed','story','engine','twists'].map(file => readFileSync(__dirname+'/dist/'+file+'.js','utf8')).join('\n');
+const source = ['cast','seed','story','bonds','engine','twists'].map(file => readFileSync(__dirname+'/dist/'+file+'.js','utf8')).join('\n');
 const {fits,checkTwist,SEED,initial,updateOpening,validate,validateImport,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate} =
   new Function(source+'\nreturn {fits,checkTwist,SEED,initial,updateOpening,validate,validateImport,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate}')();
 test('キャラ・舞台・候補',()=>{
@@ -10,7 +10,7 @@ test('キャラ・舞台・候補',()=>{
   assert.equal(new Set(s.cast.map(c=>c.work)).size,22);
   assert.equal(candidates(s,'character').length,264);
   assert.equal(s.stages.length,20);
-  assert.equal(Object.values(s.pools).flat().length,565);
+  assert.equal(Object.values(s.pools).flat().length,583);
 });
 test('3連の固定、重複防止、お休み除外、世界観',()=>{
   const s=initial();
@@ -564,4 +564,60 @@ test("舞台・世界観・同順位の優先順、旧データと破損バッ�
   }
   const old=initial(),before=compose(old);delete old.presets;
   assert.equal(compose(validateImport(old)),before);assert.deepEqual(old.presets,[]);
+});
+
+const bonds=new Function(source+'\nreturn {oldMeeting,meetingCrush,bondParts,bondText,bondConflict,bondChoices,clashes}')();
+test("標準の関係性を軸ごとに分解し、矛盾なく編集できる",()=>{
+  const s=initial();
+  assert.ok(!s.pools.relationship.includes(bonds.oldMeeting));
+  for(const x of s.pools.relationship){
+    const p=bonds.bondParts(x);
+    assert.ok(p,x);assert.equal(bonds.bondConflict(p),false,x);
+    assert.deepEqual(bonds.bondParts(bonds.bondText(p)),p);
+  }
+  assert.deepEqual(bonds.bondParts("喧嘩中の恋人"),{dating:"恋人同士",state:"喧嘩中"});
+  assert.equal(bonds.bondParts("二人だけの設定。秘密の過去"),null);
+  assert.ok(bonds.bondConflict({time:"初対面",aware:"主人公だけ恋心を自覚済み"}));
+  assert.ok(bonds.bondConflict({time:"手紙を交わしてきた二人が初めて会う",state:"年に一度だけ会う二人"}));
+});
+test("初対面では以前の認知と当日の変化を区別し、過去の共有体験・キスを自動で足さない",()=>{
+  const s=initial();s.draft.relationship="初対面";s.draft.bondPins=["time"];
+  for(const [state,note] of [["","共有の思い出"],["夢主は以前から相手に憧れていた","以前から知っていた範囲"],["その日、夢主は恋に落ちる","その日の出来事"]]){
+    s.draft.relationship=bonds.bondText({time:"初対面",state});
+    assert.ok(compose(s).includes(note));
+  }
+  for(let i=0;i<60;i++)for(const d of draw(s,null,3)){
+    assert.match(d.relationship,/初対面/);assert.doesNotMatch(d.relationship,/自覚済み|片想い/);
+    assert.doesNotMatch(d.extra,/キス/);assert.doesNotMatch(d.situation,/仲直り|久しぶり|再会|オンラインで仲良く/);
+  }
+});
+test("自覚と認識を独立して保持し、個別と3連で固定を尊重。履歴・バックアップを復元",()=>{
+  const s=initial();
+  const p={time:"幼なじみ",aware:"主人公だけ恋心を自覚済み",read:"キャラだけが夢主の好意に気づいている"};
+  assert.ok(!bonds.bondConflict(p));
+  s.draft.relationship=bonds.bondText(p);s.draft.bondPins=["time","aware"];
+  const expected=compose(s);assert.ok(expected.includes(p.read)&&expected.includes(p.aware));
+  assert.ok(bonds.bondChoices(s,p,"read").length);
+  s.history.unshift(snapshot(s));
+  for(const d of [...draw(s,"relationship"),...draw(s,null,3)]){
+    const parts=bonds.bondParts(d.relationship);
+    assert.equal(parts.time,p.time);assert.equal(parts.aware,p.aware);
+  }
+  s.draft=draw(s)[0];const t=validateImport(JSON.parse(JSON.stringify(s)));
+  restore(t,t.history[0]);assert.deepEqual(t.draft.bondPins,["time","aware"]);assert.equal(compose(t),expected);
+  t.draft.bondPins=["invalid"];assert.throws(()=>validateImport(t));
+});
+test("旧候補だけを差し替え、お休み・自由文・本棚・関係全体の固定を維持",()=>{
+  const s=initial();delete s.bondRevision;
+  s.pools.relationship=[bonds.oldMeeting,"自由文の二人"];
+  s.prefs.relationship={[bonds.oldMeeting]:"rest"};s.draft.relationship=bonds.oldMeeting;
+  s.books.push({id:"b",name:"保存",body:"",prompt:"当時の文章",snap:snapshot(s)});
+  const locked=structuredClone(s);locked.locks.relationship=true;
+  validateImport(s);validateImport(s);
+  assert.equal(s.draft.relationship,bonds.meetingCrush);
+  assert.equal(s.books[0].snap.draft.relationship,bonds.oldMeeting);
+  assert.equal(s.books[0].prompt,"当時の文章");
+  assert.deepEqual(candidates(s,"relationship"),["自由文の二人"]);
+  assert.equal(draw(s,"relationship")[0].relationship,"自由文の二人");
+  assert.equal(draw(validate(locked))[0].relationship,bonds.oldMeeting);
 });

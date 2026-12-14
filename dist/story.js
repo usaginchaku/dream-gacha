@@ -89,6 +89,8 @@ const axis=x=>relationAxes.find(([,re])=>re.test(x))?.[0]||"特徴";
 const starts=/初対面|初めて顔を合わせ|初めて出会|初めて会う/;
 const together=/恋人同士|の恋人|遠距離恋人|付き合っている|婚約者|新婚|恋人になった/;
 function timeline(rel,scene){
+  const note=bondTimeline(rel);
+  if(note&&rel!==oldMeeting)return note;
   const parts=rel.split(/\s*[＋+]\s*/);
   if(starts.test(rel+scene)&&/だけ.*自覚|片想い/.test(rel))
     return "初対面から始め、指定の恋心を自覚するまでを物語中の変化として描く。結末で両想いにする必要はない。";
@@ -101,7 +103,7 @@ const newRelations=["初対面","初対面 ＋ 主人公だけ恋心を自覚済
 function stockPools(){
   const p=copy(SEED.pools);
   p.extra=unique([...p.extra,...Object.keys(openIdeas)]);
-  p.relationship.push(...newRelations);
+  p.relationship.push(...newRelations.map(x=>x===oldMeeting?meetingCrush:x),...extraBonds);
   return p;
 }
 // Reusable levels: pre-industrial, rail, analogue, mobile, networked.
@@ -138,6 +140,8 @@ const noTouch=/触れそうで触れない|触れないで|接触なし|接触�
 const contact=/キス(?!寸前|を我慢|の直前)|手を繋|手をつな|触れる|触れた|接触を|接触が|抱き(?!しめそう)|密着|撫で|掴|押し倒|手を離|指を絡め|手を添え/;
 function clashes(d){
   return incompatible(d.relationship,d.situation)||
+    (starts.test(d.relationship+d.situation)&&!/(手紙を交わして|オンラインで仲良く)/.test(d.relationship+d.situation)&&
+      /キス|いつもより近い|会えなかった|前に交わした/.test(d.extra))||
     (noTouch.test(d.mood+d.extra)&&contact.test(d.situation+d.extra))||
     (starts.test(d.relationship+d.situation)&&/以前の会話|会えなかった時間|普段の呼び方|外見の変化/.test(d.extra));
 }

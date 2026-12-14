@@ -10,7 +10,7 @@ const castRevision=3;
 const promptRevision="0.2.3";
 const openingDraft={character:"pack-9c9b4c3a7445ca",relationship:"両片想い",situation:"夕立に降られ、軒先で肩を寄せて雨宿りする",mood:"じれったい",extra:"手や指先の接触を印象的に描く",free:"",sub:""};
 const initial=()=>({
-  openingRevision:2,
+  openingRevision:2,bondRevision:1,
   promptRevision,
   castRevision,cast:copy(CAST),pools:stockPools(),world:"canon",stage:"",stages:copy(SEED.stages),
   hero:"ネームレスの夢主。性別・外見を一律に決めず、状況に自然な言動を描く。",
@@ -37,6 +37,13 @@ function candidates(s,k,f=s.filter,c=findChar(s)){
     (k!=="situation"||fits(x,s.world,c))&&(!f.categories[k]||f.categories[k]===category(k,x)));
 }
 function incompatible(rel,x){
+  if(starts.test(x)&&!starts.test(rel)){
+    if(/幼なじみ|元恋人|再び巡り|長年付き合って|戦友|年に一度|同居|ルームメイト|常連客|久しぶり|何年|疎遠|名前しか|家族ぐるみ|暮らして/.test(rel))return true;
+    if(!x.includes("オンラインで仲良く")&&/恋心|片想い|両想い|好意|脈がない|知り合|友人同士|親友|恋人|喧嘩|告白|顔見知り|仲直り|相棒|付き合う|数か月|腐れ縁|初恋|再会|友達以上|軽口|以前|かつて|長年/.test(rel))return true;
+  }
+  if(rel.includes("初対面")&&/オンラインで仲良く|普段|いつも|喧嘩|告白|昔好き|仲直り/.test(x))return true;
+  if(rel.includes("手紙を交わして")&&/オンラインで|再会|顔を合わせる|いつもの帰り道/.test(x))return true;
+  if(/恋心はない/.test(rel)&&/恋人と|恋人になって|告白しよう/.test(x))return true;
   return (starts.test(rel)&&/再会|恋人と|付き合って|仲直り|以前|いつもの|久しぶり|恋人になって/.test(x))||
     (/恋人未満|片想い|恋心を自覚|付き合う直前|元恋人|返事待ち|復縁する直前/.test(rel)&&/恋人と会い|恋人と久しぶり|恋人になって/.test(x))||
     (/恋人同士|の恋人|婚約者|新婚|同僚|相棒|腐れ縁|両想い|幼なじみ|何年も|付き合って|同棲|親友|元恋人|戦友/.test(rel)&&/初対面|初めて顔を合わせ|初めて出会|初めて二人で話/.test(x))||
@@ -53,6 +60,7 @@ function draw(s,only=null,count=1){
   const available={},cast=new Map(s.cast.map(c=>[c.id,c]));
   for(const k of changing){
     available[k]=candidates(s,k,s.filter,changing.includes("character")?null:findChar(s));
+    if(k==="relationship")available[k]=bondOptions(s,available[k]);
     if(!available[k].length)throw Error(labels[k]+"の候補がありません。絞り込みや候補を確認してください");
   }
   const out=[];
@@ -64,8 +72,8 @@ function draw(s,only=null,count=1){
         list=list.filter(character=>available.situation.some(x=>fits(x,s.world,cast.get(character))));
       }
       if(k==="situation")list=list.filter(x=>fits(x,s.world,cast.get(d.character)));
+      const fixed={...d};
       if(k!=="character"){
-        const fixed={...d};
         for(const later of changing.slice(index+1))fixed[later]="";
         const consistent=list.filter(x=>!clashes({...fixed,[k]:x}));
         if(consistent.length)list=consistent;
@@ -73,6 +81,7 @@ function draw(s,only=null,count=1){
       if(!list.length)throw Error("世界観に合う候補がありません");
       pools[k]=list;
       d[k]=choose(s,k,list,d,out,cast);
+      if(k==="relationship")enrichBond(s,d,fixed,out);
     }
     // Small pools can repeat a full combination even when each field varies.
     const repeated=()=>out.some(p=>changing.every(k=>p[k]===d[k]));
@@ -298,10 +307,13 @@ function validate(s){
     s.format=defaults();
   }
   for(const x of [s,...s.history,...s.books.map(b=>b.snap)]){
+    if(x.draft.bondPins!=null&&(!Array.isArray(x.draft.bondPins)||
+      !x.draft.bondPins.every(k=>bondKeys.includes(k)&&bondParts(x.draft.relationship)?.[k])))fail();
     if(!str(x.draft.preset??""))fail();
     if(x.profile&&(!str(x.profile.common)||!str(x.profile.work)))fail();
     for(const f of [x.format,x.draft.recipe])if(f!=null&&(!validFormat(f)||!["style","direction","exclude"].every(k=>str(f[k]??""))))fail();
   }
+  upgradeBonds(s);
   checkTwist(s.draft);
   if(s.promptRevision!==promptRevision){
     if(s.base.trim()===SEED.base.trim()){

@@ -199,3 +199,7 @@ main button{min-height:44px}
  .tools button{padding-block:2px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+#bondEditor summary{color:var(--gold)}
+.bondRow{display:grid;grid-template-columns:minmax(0,1fr) 42px 42px;align-items:center;gap:3px}
+.bondRow label{grid-column:1/-1;margin:8px 0 0}
+.bondRow select{padding:8px 27px 8px 8px}

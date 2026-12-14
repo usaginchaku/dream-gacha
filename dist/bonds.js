@@ -1,0 +1,149 @@
+"use strict";
+// The displayed sentence is also the stored value. Only known phrases are
+// decomposed. User prose and older book snapshots remain readable as-is.
+const bondLabels={time:"知り合ってから",role:"立場",close:"親しさ",dating:"交際",love:"恋心の向き",aware:"自分の恋心の自覚",read:"相手の気持ちの認識",state:"今の状況"};
+const bondKeys=Object.keys(bondLabels);
+const oldMeeting="初対面 ＋ 主人公だけ恋心を自覚済み";
+const meetingCrush="初対面。夢主は以前から相手に憧れていた";
+const extraBonds=[
+  "初対面。キャラは以前から夢主に憧れていた","初対面。夢主だけが相手を知っていた",
+  "初対面。キャラだけが夢主を知っていた","初対面。互いに噂だけは聞いていた",
+  "手紙を交わしてきた二人が初めて会う","知り合って数か月","長年の友人",
+  "まだ恋心はない","二人とも恋心に無自覚","二人とも自分の恋心に気づいている",
+  "互いに自分だけの片想いだと思っている","夢主だけが相手の好意に気づいている",
+  "キャラだけが夢主の好意に気づいている","二人とも相手の好意に気づいていない",
+  "夢主は脈がないと思っている","キャラは脈がないと思っている",
+  "片方だけが親友だと思っている","初対面。その日、夢主は恋に落ちる"
+];
+const bondGroups={
+  time:["初対面","知り合ったばかりの二人","知り合って数か月","昔からの知り合い","幼なじみ","手紙を交わしてきた二人が初めて会う"],
+  role:["恋愛でも仕事でもライバル","利害が一致して協力している二人","奇妙な因縁で結ばれた二人","命を預け合った戦友","互いに一目置いている好敵手","期限付きで一緒に暮らしている二人","共犯者めいた秘密の協力関係","同僚・仕事仲間","同期","先輩と後輩","上司と部下","同じチーム・仲間","師弟（成人同士）","ルームメイト","同居人","隣人","常連客と店員","取引先同士","依頼人と担当者","同じ趣味の仲間","友達の友達","家族ぐるみの知り合い","守る側と守られる側","護衛する側とされる側","敵同士","相棒","宿命のライバル同士","同僚","契約で結ばれた主従（成人同士）","命の恩人と、恩を返したい側"],
+  close:["立場は違うが互いの能力を認めている二人","互いに頼りにしている","顔見知り","友人同士","親友","腐れ縁","犬猿の仲","長年の友人","よく会うのに名前しか知らない","顔見知り以上、友人未満","互いに一目置く","軽口を言い合える","軽口を言い合える対等な二人","互いの弱いところを知っている二人","人前ではそっけないが二人きりでは親しい","片方だけが親友だと思っている"],
+  dating:["恋人同士","友達以上恋人未満","付き合う直前","元恋人","復縁する直前","遠距離恋人","周囲には内緒の恋人","偽装恋人","婚約者","新婚","長年付き合っている恋人","恋人になったばかり"],
+  love:["両想いだと周囲にはとっくにバレている二人","好きだと言えないまま何年も経った二人","両片想い","キャラ側の片想い","主人公側の片想い","まだ恋心はない","惹かれ合っている"],
+  aware:["キャラだけ恋心を自覚済み","主人公だけ恋心を自覚済み","二人とも恋心に無自覚","二人とも自分の恋心に気づいている"],
+  read:["好意に気づいているが関係を変えずにいる二人","互いに自分だけの片想いだと思っている","夢主だけが相手の好意に気づいている","キャラだけが夢主の好意に気づいている","二人とも相手の好意に気づいていない","夢主は脈がないと思っている","キャラは脈がないと思っている"],
+  state:["主人公だけがキャラの本当の顔を知っている","季節ごとに同じ場所で会う約束をしている二人","互いの初恋の相手だった二人","運命に引き離され、再び巡り合った二人","未練が残っている","喧嘩中","すれ違い中","仲直り直後","疎遠になっていた","秘密を共有","告白された直後","別れ話を切り出せずにいる","告白したが返事待ち","告白されて返事を保留している","一度振った・振られた後","秘密を共有している二人","かつて対立していた二人","年に一度だけ会う二人","夢主は以前から相手に憧れていた","キャラは以前から夢主に憧れていた","夢主だけが相手を知っていた","キャラだけが夢主を知っていた","互いに噂だけは聞いていた","その日、夢主は恋に落ちる"]
+};
+const bondIndex=new Map(bondKeys.flatMap(k=>bondGroups[k].map(x=>[x,k])));
+const unpackBond=new Map([
+  ["互いに頼りにしている相棒","相棒。互いに頼りにしている"],
+  ["一度別れたが未練が残っている","元恋人。未練が残っている"],
+  ["喧嘩中の恋人","恋人同士。喧嘩中"],["すれ違い中の恋人","恋人同士。すれ違い中"],
+  ["別れ話を切り出せずにいる恋人","恋人同士。別れ話を切り出せずにいる"],
+  ["恋愛感情を自覚する前の友人同士","友人同士。二人とも恋心に無自覚"],
+  ["長年の友人から恋人になったばかり","長年の友人。恋人になったばかり"],
+  ["敵同士なのに惹かれ合っている","敵同士。惹かれ合っている"]
+]);
+function bondParts(text){
+  const result={};
+  if(!text)return result;
+  for(const part of (unpackBond.get(text)||text).split(/。| ＋ /)){
+    const k=bondIndex.get(part);
+    if(!k||result[k])return null;
+    result[k]=part;
+  }
+  return result;
+}
+const bondText=p=>bondKeys.map(k=>p[k]).filter(Boolean).join("。");
+const pinnedBond=d=>Object.fromEntries((d.bondPins||[]).map(k=>[k,bondParts(d.relationship)?.[k]]).filter(([,x])=>x));
+const meetingState=x=>/憧れていた|だけが.*知っていた|噂だけ|その日、/.test(x);
+function bondConflict(p){
+  const {time,role,close,dating,love,aware,read,state}=p;
+  const first=starts.test(time),penpal=time?.startsWith("手紙");
+  if(first){
+    if(role&&!["隣人","依頼人と担当者","友達の友達","護衛する側とされる側","同僚","同僚・仕事仲間","同期"].includes(role))return true;
+    if(!penpal)return !!(close||dating||love||aware||read||state&&!meetingState(state));
+    if(state||dating||/顔見知り|名前しか|長年の友人|腐れ縁/.test(close)||/何年|周囲/.test(love))return true;
+  }
+  if(meetingState(state)&&time!=="初対面")return true;
+  if(state==="未練が残っている"&&dating!=="元恋人")return true;
+  if(/ばかり|数か月/.test(time)&&/昔から|幼なじみ|長年|腐れ縁|家族ぐるみ|運命|昔の|疎遠|年に一度|何年|復縁|再び巡り|戦友|初恋|別れ話|元恋人/.test(bondText(p)))return true;
+  if(/幼なじみ/.test(time)&&/名前しか|顔見知り|友達の友達/.test(close+role))return true;
+  if(/名前しか|顔見知り/.test(close)&&(dating||state||/相棒|同居|ルーム|主従|共犯|戦友|暮らし|家族ぐるみ/.test(role)))return true;
+  if(dating&&/恋人同士|遠距離|内緒|婚約|新婚|長年|恋人になった/.test(dating)&&
+    (love||aware||read||/返事|保留|振った|疎遠/.test(state)))return true;
+  if(/遠距離/.test(dating)&&/同居|ルーム|一緒に暮らして/.test(role))return true;
+  if(/別れ話/.test(state)&&!together.test(dating))return true;
+  if(/何年|周囲にはとっくに/.test(love)&&(aware||read||dating||state))return true;
+  if(/恋愛でも/.test(role)&&(dating||love||aware))return true;
+  if(time==="昔からの知り合い"&&/名前しか/.test(close))return true;
+  if(/敵同士/.test(role)&&/名前しか|親友/.test(close))return true;
+  if(/無自覚/.test(aware)&&/脈がない/.test(read))return true;
+  if(/キャラだけ恋心/.test(aware)&&/夢主は脈/.test(read)||/主人公だけ恋心/.test(aware)&&/キャラは脈/.test(read))return true;
+  if(love==="まだ恋心はない"&&(aware||read||/付き合う|復縁|恋人未満/.test(dating)||/告白|返事/.test(state)))return true;
+  if(/側の片想い/.test(love)&&(aware||read&&!(love==="主人公側の片想い"?/キャラだけ|夢主は脈/:/夢主だけ|キャラは脈/).test(read)))return true;
+  if(love==="両片想い"&&(aware||read))return true;
+  if(/無自覚|だけ恋心/.test(aware)&&/互いに自分だけ/.test(read))return true;
+  if(/告白|返事|保留/.test(state)&&(read||aware||love))return true;
+  return false;
+}
+// Only add short, compatible details. Never invent a second axis for custom prose.
+function bondOptions(s,list){
+  const pins=pinnedBond(s.draft);
+  if(!Object.keys(pins).length)return list;
+  const options=[];
+  for(const x of list){
+    const p=bondParts(x);
+    if(!p||Object.keys(pins).some(k=>p[k]&&pins[k]!==p[k]))continue;
+    const merged={...p,...pins};
+    if(!bondConflict(merged))options.push(bondText(merged));
+  }
+  // A complete set of pins may already fill every compatible slot.
+  if(!options.length&&!bondConflict(pins))options.push(bondText(pins));
+  return unique(options);
+}
+function enrichBond(s,d,fixed,out){
+  const p=bondParts(d.relationship);
+  if(!p||Object.keys(p).length!==1||Math.random()>.83)return;
+  const pool=candidates(s,"relationship",defaultFilter());
+  const limit=Math.random()<.28?3:2;
+  while(Object.keys(p).length<limit){
+    const additions=pool.filter(x=>{
+      const k=bondIndex.get(x);
+      if(!k||p[k]||x.length+d.relationship.length>27)return false;
+      const next={...p,[k]:x};
+      if(bondConflict(next))return false;
+      const text=bondText(next);
+      return text!==s.draft.relationship&&!out.some(a=>a.relationship===text)&&!clashes({...fixed,relationship:text});
+    });
+    if(!additions.length)break;
+    const x=weighted(additions,x=>s.prefs.relationship?.[x]==="fav"?3:1);
+    p[bondIndex.get(x)]=x;
+    d.relationship=bondText(p);
+  }
+}
+function bondTimeline(text){
+  const p=bondParts(text);
+  if(!p)return "";
+  const notes=[];
+  if(p.time==="初対面"){
+    if(p.state?.startsWith("その日"))notes.push("出会う前には恋心はなく、その日の出来事で惹かれる過程を描く。");
+    else if(p.state)notes.push("直接会うのは今回が初めて。以前から知っていた範囲と、その場で初めて知ることを区別する。");
+    else notes.push("二人はこの場で初めて知り合う。出会う前からの恋心や共有の思い出を前提にしない。");
+  }else if(p.time?.startsWith("手紙"))notes.push("交流は手紙だけで、今回が初めての対面。");
+  if(p.aware||p.read||p.love)notes.push("冒頭の恋心、自分での自覚、相手の気持ちについての推測を区別し、視点人物が知り得る範囲で描く。");
+  if(p.aware?.includes("だけ"))notes.push("自覚していない側にも、まだ恋と気づかない好意がある。");
+  if(text.includes("主人公"))notes.push("主人公は夢主を指す。");
+  return notes.join("");
+}
+function upgradeBonds(s){
+  if(s.bondRevision)return;
+  const pool=s.pools.relationship,stock=[...SEED.pools.relationship,...newRelations];
+  if(pool.includes(oldMeeting)){
+    const untouched=JSON.stringify(pool)===JSON.stringify(stock);
+    s.pools.relationship=untouched?stockPools().relationship:unique(pool.map(x=>x===oldMeeting?meetingCrush:x));
+    const prefs=s.prefs.relationship;
+    if(prefs?.[oldMeeting]){prefs[meetingCrush]??=prefs[oldMeeting];delete prefs[oldMeeting]}
+  }
+  if(s.draft.relationship===oldMeeting&&!s.locks.relationship)s.draft.relationship=meetingCrush;
+  s.bondRevision=1;
+}
+function bondPool(s){
+  const pool=candidates(s,"relationship",defaultFilter());
+  return new Set(pool.flatMap(x=>Object.values(bondParts(x)||{})));
+}
+function bondChoices(s,p,k,allowed=bondPool(s)){
+  return bondGroups[k].filter(x=>allowed.has(x)&&x!==p[k]&&s.prefs.relationship?.[x]!=="rest"&&
+    !bondConflict({...p,[k]:x})&&!clashes({...s.draft,relationship:bondText({...p,[k]:x})}));
+}
