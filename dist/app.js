@@ -50,7 +50,7 @@ const main=(a,t,i="check",v="")=>btn(a,t,i,"mainbtn",v);
 const chip=(a,t,v,on)=>btn(a,t,"","chip"+(on?" on":""),v);
 const date=n=>new Date(n).toLocaleString("ja-JP",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"});
 const dlg=$("#dialog"),body=$("#body"),toast=$("#toast");
-let s,db,timer,route=[],context={},edited=null,loading=true;
+let s,timer,route=[],context={},edited=null,loading=true;
 const actions={};
 document.querySelectorAll("[data-icon]").forEach(e=>e.outerHTML=icon(e.dataset.icon));
 $("#back").innerHTML=icon("back");$("#close").innerHTML=icon("close");
@@ -59,27 +59,51 @@ function message(t){
   toast.textContent=t;toast.className="show";clearTimeout(timer);
   timer=setTimeout(()=>toast.className="",2600);
 }
-function connect(){
+// A suspended tab can lose its IndexedDB connection. Use one handle per
+// transaction, and never reload old state while retrying a pending write.
+let storageReady=false;
+let writeQueue=Promise.resolve();
+function transactionOnce(data){
   return new Promise((resolve,reject)=>{
     const req=indexedDB.open("yumegacha.starlit",1);
+    const closed=()=>new DOMException("Connection closed","InvalidStateError");
     req.onupgradeneeded=()=>req.result.createObjectStore("data");
     req.onerror=()=>reject(req.error);
     req.onsuccess=()=>{
-      db=req.result;
-      const read=db.transaction("data").objectStore("data").get("state");
-      read.onerror=()=>reject(read.error);
-      read.onsuccess=()=>resolve(read.result);
+      const db=req.result;
+      db.onclose=()=>reject(closed());
+      try{
+        const read=data===undefined;
+        const tx=db.transaction("data",read?"readonly":"readwrite");
+        const store=tx.objectStore("data");
+        const op=read?store.get("state"):store.put(data,"state");
+        tx.oncomplete=()=>{db.close();resolve(op.result)};
+        tx.onabort=()=>{db.close();reject(tx.error||closed())};
+      }catch(error){
+        db.close();
+        reject(error);
+      }
     };
   });
 }
-function storeState(data=s){
-  return new Promise((resolve,reject)=>{
-    if(!db)return reject(Error("このブラウザでは保存できません。設定から書き出してください"));
-    const tx=db.transaction("data","readwrite");
-    tx.objectStore("data").put(data,"state");
-    tx.oncomplete=resolve;
-    tx.onabort=()=>reject(Error("保存できません。空き容量を確認してください"));
-  });
+async function transact(data){
+  try{return await transactionOnce(data)}
+  catch(error){
+    if(!["InvalidStateError","AbortError","UnknownError"].includes(error?.name))throw error;
+    return transactionOnce(data);
+  }
+}
+async function storeState(data=s){
+  if(!storageReady)throw Error("一時モードです。設定のデータ管理から書き出してください");
+  // Snapshot at click time and keep retries in order, even on rapid toggles.
+  const state=structuredClone(data);
+  const pending=writeQueue.then(()=>transact(state));
+  writeQueue=pending.catch(()=>{});
+  try{await pending}
+  catch(error){
+    if(error?.name==="QuotaExceededError")throw Error("保存できません。端末の空き容量を確認してください");
+    throw Error("保存できませんでした。再度お試しください。続く場合はデータ管理から書き出してください");
+  }
 }
 function commit(changed=[]){render(changed);storeState().catch(e=>message(e.message))}
 function showSaved(){
@@ -178,12 +202,13 @@ dlg.addEventListener("click",e=>{if(e.target===dlg&&!(e.clientX>=dlg.getBounding
 async function init(){
   document.querySelector("main").inert=true;
   try{
-    const data=await connect();
+    const data=await transact();
     const migrateData=data&&(data.castRevision!==2||data.promptRevision!==promptRevision);
     s=validate(data||initial());
+    storageReady=true;
     if(migrateData)storeState().catch(e=>message(e.message));
   }
-  catch(err){s=initial();db=null;message("保存データを開けないため一時モードで起動しました")}
+  catch(err){s=initial();storageReady=false;message("保存データを開けないため一時モードで起動しました")}
   loading=false;document.querySelector("main").inert=false;render();
 }
 const works=()=>unique(s.cast.map(c=>c.work).filter(Boolean));

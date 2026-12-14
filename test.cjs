@@ -134,3 +134,63 @@ test('初期名の成人版の注記だけを除き、部の識別や独自名�
   findChar(s).name='独自設定（成人版）';
   assert.match(compose(s),/独自設定（成人版）/);
 });
+
+// Exercise the browser storage code with injected connection failures.
+function storageFixture(){
+  const app=readFileSync(__dirname+'/dist/app.js','utf8');
+  const storage=app.slice(app.indexOf("let storageReady="),app.indexOf("function commit("));
+  const failures=[],writes=[],connections=[];
+  let state;
+  const indexedDB={open(){
+    const request={};
+    const db={closed:false,close(){this.closed=true},transaction(name,mode){
+      const failure=failures.shift();
+      if(this.closed||failure==="closing")throw new DOMException("The database connection is closing.","InvalidStateError");
+      const tx={objectStore:()=>({
+        get:()=>({result:structuredClone(state)}),
+        put:data=>{tx.data=data;return {result:"state"}}
+      })};
+      queueMicrotask(()=>{
+        if(failure==="disconnect"){db.onclose();return}
+        if(failure){tx.error=new DOMException("write failed",failure);tx.onabort();return}
+        if(mode==="readwrite"){state=tx.data;writes.push(state.wrap)}
+        tx.oncomplete();
+      });
+      return tx;
+    }};
+    connections.push(db);
+    queueMicrotask(()=>{request.result=db;request.onsuccess()});
+    return request;
+  }};
+  const api=new Function("indexedDB",storage+";return {read:()=>transact(),write:storeState,ready:()=>storageReady=true}")(indexedDB);
+  return {...api,failures,writes,connections};
+}
+test("接続終了後のコードブロック切替を再試行し、本棚を保持して再読込",async()=>{
+  const db=storageFixture(),s=initial();
+  await db.read();db.ready();
+  s.books=[{body:"保存済み小説"}];
+  db.failures.push("closing");
+  s.wrap=true;await db.write(s);
+  const restored=await db.read();
+  assert.match(compose(restored),/コードブロック（言語指定は text）/);
+  assert.deepEqual(restored.books,s.books);
+  assert.ok(db.connections.every(c=>c.closed));
+});
+test("切断時も連打順に保存し、最後のOFFが残る",async()=>{
+  const db=storageFixture(),s=initial();db.ready();
+  db.failures.push("disconnect","", "AbortError");
+  s.wrap=true;const first=db.write(s);
+  s.wrap=false;await Promise.all([first,db.write(s)]);
+  assert.deepEqual(db.writes,[true,false]);
+  assert.match(compose(await db.read()),/コードブロックは使わない/);
+});
+test("一時モードは書き込まず、再試行失敗や容量不足後も次の保存が可能",async()=>{
+  const db=storageFixture(),s=initial();
+  await assert.rejects(db.write(s),/一時モード/);
+  assert.equal(db.connections.length,0);
+  db.ready();db.failures.push("closing","closing","QuotaExceededError");
+  await assert.rejects(db.write(s),/保存できませんでした/);
+  await assert.rejects(db.write(s),/空き容量/);
+  await db.write(s);
+  assert.deepEqual(db.writes,[false]);
+});
