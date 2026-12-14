@@ -6,9 +6,9 @@ const {fits,checkTwist,SEED,initial,updateOpening,validate,validateImport,draw,c
   new Function(source+'\nreturn {fits,checkTwist,SEED,initial,updateOpening,validate,validateImport,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate}')();
 test('キャラ・舞台・候補',()=>{
   const s=validate(initial());
-  assert.equal(new Set(s.cast.map(c=>c.id)).size,1303);
+  assert.equal(new Set(s.cast.map(c=>c.id)).size,1290);
   assert.equal(new Set(s.cast.map(c=>c.work)).size,22);
-  assert.equal(candidates(s,'character').length,218);
+  assert.equal(candidates(s,'character').length,264);
   assert.equal(s.stages.length,20);
   assert.equal(Object.values(s.pools).flat().length,565);
 });
@@ -72,23 +72,117 @@ test('モブと年配キャラは初期の抽選から外し、若い版は残�
   const s=initial(), pool=new Set(candidates(s,'character'));
   const active=s.cast.filter(c=>pool.has(c.id));
   assert.equal(active.filter(c=>c.work==='ジョーカー・ゲーム').length,11);
-  for(const name of ['湯浅船長','原一等航海士','ジョセフ・ジョースター（3部）','ジョセフ・ジョースター（4部）','アイザック＝ネテロ','カセキ']){
+  assert.equal(s.cast.filter(c=>c.work==='ジョーカー・ゲーム').length,11);
+  for(const name of ['ジョセフ・ジョースター（3部）','ジョセフ・ジョースター（4部）','アイザック＝ネテロ','カセキ']){
     assert.equal(s.cast.find(c=>c.name===name)?.archived,true);
   }
   assert.ok(active.some(c=>c.name==='ジョセフ・ジョースター（2部）'));
 });
-test('一度だけお休みにし、固定、お気に入り、手動復帰を保護',()=>{
+test('作品別JSONの検証、生成物とキャッシュキーの同期',()=>{
+  const {build,compile}=require('./cast/build.cjs');
+  assert.deepEqual(build(true),initial().cast);
+  const row={id:'sample',name:'サンプル',draw:1};
+  const make=(...characters)=>compile([['test.json',{work:'作品',characters}]]);
+  assert.equal(make(row)[0].heightText,'');
+  assert.throws(()=>make(row,{...row,name:'別名'}),/ID/);
+  assert.throws(()=>make(row,{...row,id:'other'}),/重複/);
+  for(const bad of [{draw:2},{draw:false},{heightText:'不明'},{heightText:'175cm（原作）',heightStatus:'公称'},
+    {heightText:'175cm',heightStatus:'公称',heightCm:174},{heightText:'約175〜170cm',heightStatus:'推定'}]){
+    assert.throws(()=>make({...row,...bad}));
+  }
+});
+test('棚卸し後のID、追加キャラの部別人数、抽選とお休み',()=>{
+  const s=initial(),change=require('./cast/migrations/v3.json');
+  const byId=new Map(s.cast.map(c=>[c.id,c]));
+  assert.deepEqual([change.removed.length,change.added.length,change.resume.length],[81,68,18]);
+  assert.ok(change.removed.every(id=>!byId.has(id)));
+  assert.ok(change.resume.every(id=>byId.get(id)?.archived===false));
+  assert.ok(change.added.every(id=>byId.has(id)));
+  for(const [series,total,active] of [['6部',18,7],['7部',20,11],['8部',18,4],['9部',12,7]]){
+    const group=s.cast.filter(c=>c.work==='ジョジョの奇妙な冒険'&&c.series===series);
+    assert.equal(group.length,total);
+    assert.equal(group.filter(c=>!c.archived).length,active);
+  }
+  assert.equal(byId.get('jojo-p4-koichi').name,'広瀬康一');
+  assert.equal(byId.get('jojo-p6-enrico-pucci').heightCm,195);
+  assert.equal(byId.get('jojo-p6-narciso-anasui').heightCm,183);
+  assert.equal(byId.get('char-mtpmpjkm-oi9dlu').heightCm,184);
+  assert.equal(byId.get('jojo-p9-yokohama').heightCm,156.2);
+  assert.equal(byId.get('pack-ae1abf7c58c0db').heightCm,null);
+  s.filter.min='190';
+  assert.ok(candidates(s,'character').includes('seed-0030'));
+  s.filter.max='190';
+  assert.ok(!candidates(s,'character').includes('seed-0030'));
+});
+test('全キャラで身長は値だけ。不明は見出しごと省き、推定・小数・範囲を保つ',()=>{
+  const s=initial();
+  s.base='（ここに今回の条件が入ります）';
+  for(const c of s.cast){
+    s.draft.character=c.id;
+    const prompt=compose(s);
+    assert.doesNotMatch(prompt,/【公称身長】|【原作の身長|公称値を確認|JoJo Wiki|アニメ設定画/);
+    const value=prompt.match(/【身長】\n([^\n]*)/);
+    assert.equal(value?.[1],c.heightText||undefined,c.name);
+    if(value)assert.match(value[1],/^約?\d+(?:\.\d+)?(?:〜\d+(?:\.\d+)?)?cm超?$/);
+  }
+  s.format.age='全員成人AU';
+  const c=findChar(s);
+  Object.assign(c,{heightText:'約175cm（資料の注釈）',heightCm:175,heightNote:'管理用メモ',heightSource:'資料'});
+  assert.match(compose(s),/【身長】\n約175cm\n/);
+  assert.doesNotMatch(compose(s),/管理用メモ|資料/);
+  c.heightText='不明（公称値を確認できず）';c.heightCm=null;
+  assert.doesNotMatch(compose(s),/【身長】|不明（公称/);
+});
+test('旧一覧に一度だけ反映し、個人追加、手動のお休み、本棚の完成文を保持',()=>{
+  const s=initial(),change=require('./cast/migrations/v3.json');
+  s.castRevision=2;
+  s.cast=s.cast.filter(c=>!change.added.includes(c.id));
+  const original={id:'mine',name:'自作',work:'自作',tags:[],heightText:'172cm',heightCm:172};
+  s.cast.unshift(original);
+  s.cast.push(...change.removed.map(id=>({id,name:'編集済み',work:'作品',favorite:true,tags:[]})));
+  const c=s.cast.find(x=>x.id==='seed-0015');
+  c.archived=true;c.favorite=true;
+  const k=s.cast.find(x=>x.id==='seed-0027');
+  k.name+='（成人版）';k.heightCm=null;k.heightText='不明';
+  s.draft.character='hxh-killua';s.locks.character=true;
+  s.notes.push({id:'n',char:s.draft.character,title:'メモ',body:'カルテ',enabled:true});
+  s.books.push({id:'b',name:'作品',body:'本文',prompt:'保存済み',snap:snapshot(s)});
+  validateImport(s);
+  assert.equal(s.cast.length,1291);
+  assert.equal(findChar(s),k);
+  assert.ok(s.locks.character&&c.favorite&&!c.archived);
+  assert.equal(s.notes[0].char,k.id);
+  assert.ok(compose(s).includes('カルテ'));
+  assert.equal(k.name,'キルア＝ゾルディック');
+  assert.equal(k.heightCm,158);
+  assert.ok(s.cast.includes(original));
+  assert.equal(s.books[0].prompt,'保存済み');
+  restore(s,s.books[0].snap);
+  assert.equal(findChar(s),k);
+  assert.equal(s.books[0].snap.draft.character,'hxh-killua');
+  c.archived=true;
+  const saved=structuredClone(s);
+  assert.deepEqual(validateImport(s),saved);
+});
+test('片方しかない旧版バックアップでも重複を統合する',()=>{
+  const c={id:'hxh-killua',name:'キルア（成人版）',work:'HUNTER×HUNTER'};
+  const s=validateImport(migrate({characters:[c],characterId:c.id}));
+  assert.equal(findChar(s).name,'キルア＝ゾルディック');
+  assert.ok(!s.cast.some(x=>x.id===c.id));
+});
+test('統合先のない削除対象は固定を外し、過去の履歴で一覧に復活させない',()=>{
   const s=initial();
   delete s.castRevision;
-  const [a,b,c]=s.cast.filter(c=>c.retiredIn===2);
-  a.archived=b.archived=c.archived=false;
-  b.favorite=true;s.draft.character=c.id;s.locks.character=true;
-  validate(s);
-  assert.equal(a.archived,true);
-  assert.equal(b.archived,false);
-  assert.equal(c.archived,false);
-  a.archived=false;validate(s);
-  assert.ok(candidates(s,'character').includes(a.id));
+  s.draft.character='jojo-p1-zeppeli-father';s.locks.character=true;
+  s.draft.personal={common:'専用',work:''};
+  s.cast.push({id:s.draft.character,name:'ツェペリの父',work:'ジョジョの奇妙な冒険',tags:[],favorite:true});
+  s.history=[snapshot(s)];
+  validateImport(s);
+  assert.equal(s.locks.character,false);
+  assert.equal(s.draft.personal,undefined);
+  assert.ok(findChar(s));
+  assert.throws(()=>restore(s,s.history[0]),/登録されていません/);
+  assert.equal(s.cast.length,1290);
 });
 test('画面に収まらないシリーズ名・条件もプロンプトには全文を含める',()=>{
   const s=initial(),c=findChar(s);
@@ -126,12 +220,9 @@ test('旧版からの自動更新は一度だけ、手編集と保存済みの�
 });
 test('初期名の成人版の注記だけを除き、部の識別や独自名は保持',()=>{
   const s=initial();
-  for(const c of s.cast.filter(c=>c.name.includes('成人版'))){
-    s.draft.character=c.id;
-    const text=compose(s);
-    assert.doesNotMatch(text,/成人版/);
-    if(c.name.includes('4部・'))assert.match(text,/広瀬康一（4部）/);
-  }
+  assert.ok(s.cast.every(c=>!c.name.includes('成人版')));
+  s.draft.character='jojo-p6-jotaro-kujo';
+  assert.match(compose(s),/空条承太郎（6部）/);
   findChar(s).name='独自設定（成人版）';
   assert.match(compose(s),/独自設定（成人版）/);
 });

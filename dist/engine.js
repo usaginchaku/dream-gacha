@@ -6,12 +6,13 @@ const copy=o=>structuredClone(o);
 const unique=a=>[...new Set(a)];
 const id=()=>crypto.randomUUID();
 const defaultFilter=()=>({work:"",series:"",tag:"",favorites:false,min:"",max:"",categories:{}});
+const castRevision=3;
 const promptRevision="0.2.3";
 const openingDraft={character:"pack-9c9b4c3a7445ca",relationship:"両片想い",situation:"夕立に降られ、軒先で肩を寄せて雨宿りする",mood:"じれったい",extra:"手や指先の接触を印象的に描く",free:"",sub:""};
 const initial=()=>({
   openingRevision:2,
   promptRevision,
-  castRevision:2,cast:copy(CAST),pools:stockPools(),world:"canon",stage:"",stages:copy(SEED.stages),
+  castRevision,cast:copy(CAST),pools:stockPools(),world:"canon",stage:"",stages:copy(SEED.stages),
   hero:"ネームレスの夢主。性別・外見を一律に決めず、状況に自然な言動を描く。",
   byWork:Object.fromEntries(Object.entries(SEED.byWork).map(([k,v])=>[k,v.replaceAll("成人女性の","").replaceAll("成人女性","人物")])),
   personas:[],defaultPersona:"",prefs:{},avoid:"",format:defaults(),base:standardBase,model:"generic",wrap:false,style:"",
@@ -24,9 +25,14 @@ const nameOf=c=>c?.name.replace(/[（(]成人版[）)]$/,"").replace("・成人�
 const workOf=c=>[c?.work,c?.series].filter(Boolean).join("  /  ");
 const rules=Object.fromEntries(fields.map(k=>[k,SEED.rules[k].map(([name,src])=>[name,new RegExp(src)])]));
 const category=(k,x)=>rules[k].find(([name,re])=>re.test(x))?.[0]||(k==="situation"?"日常":"その他");
+function fitsHeight(c,f){
+  if(!f.min&&!f.max)return true;
+  if(!c.heightCm||f.min&&c.heightCm<+f.min)return false;
+  return !f.max||(c.heightText?.endsWith("cm超")?c.heightCm<+f.max:c.heightCm<=+f.max);
+}
 function candidates(s,k,f=s.filter,c=findChar(s)){
   if(k==="character")return s.cast.filter(c=>!c.archived&&(!f.work||f.work===c.work)&&(!f.series||f.series===c.series)&&
-    (!f.tag||c.tags.includes(f.tag))&&(!f.favorites||c.favorite)&&(!f.min||c.heightCm&&c.heightCm>=+f.min)&&(!f.max||c.heightCm&&c.heightCm<=+f.max)).map(c=>c.id);
+    (!f.tag||c.tags.includes(f.tag))&&(!f.favorites||c.favorite)&&fitsHeight(c,f)).map(c=>c.id);
   return s.pools[k].filter(x=>s.prefs?.[k]?.[x]!=="rest"&&(recipe(s).age!=="原作年齢"||!/成人同士|前戯|欲情|ディープキス|押し倒/.test(x))&&
     (k!=="situation"||fits(x,s.world,c))&&(!f.categories[k]||f.categories[k]===category(k,x)));
 }
@@ -107,17 +113,25 @@ function notesFor(s){
   return s.notes.filter(n=>n.enabled&&(!n.char||n.char===c?.id)&&(!n.work||n.work===c?.work)&&
     (!n.world||n.world===s.world)&&(!n.stage||n.stage===s.stage));
 }
+// Old backups and book snapshots can still contain prose in heightText.
+function promptHeight(c){
+  const text=String(c.heightText??"").trim();
+  if(/^約?\d+(?:\.\d+)?(?:〜\d+(?:\.\d+)?)?cm超?$/.test(text))return text;
+  if(text.startsWith("不明"))return "";
+  if(Number.isFinite(c.heightCm)&&c.heightCm>0){
+    const range=text.match(/^約?\d+(?:\.\d+)?〜\d+(?:\.\d+)?cm/);
+    return range?.[0]||(text.startsWith("約")?"約":"")+c.heightCm+"cm";
+  }
+  return "";
+}
 function compose(s){
   const d=s.draft,c=findChar(s),w=SEED.worlds[s.world],p=profiles(s),stage=stageOf(s);
   if(!c)throw Error("キャラを選択してください");
   const chunks=[];
   function add(title,x){if(x?.trim())chunks.push("【"+title+"】\n"+x.trim())}
-  const stock=CAST.find(x=>x.id===c.id);
-  const original=stock?.name===c.name;
-  const height=original&&stock.heightText===c.heightText
-    ?c.heightText?.replace(/^成人版は公式未設定（(.+)）$/,"$1"):c.heightText;
-  add("キャラ",original?nameOf(c):c.name);
-  add("作品",c.work);add("部・シリーズ",c.series);add(recipe(s).age==="原作年齢"?"公称身長":"原作の身長（成長前の値は成人後に固定しない）",height);
+  add("キャラ",c.name);
+  add("作品",c.work);add("部・シリーズ",c.series);
+  add("身長",promptHeight(c));
   addFormat(recipe(s),add);
   add("世界観",w.label+"　"+w.prompt);
   if(stage){
@@ -153,10 +167,18 @@ function compose(s){
 function snapshot(s,d=s.draft){
   return {draft:copy(d),profile:copy(profiles(s,d)),format:{...(d.recipe||s.format),style:d.recipe?.style??s.style},world:s.world,stage:s.stage,locks:copy(s.locks),character:copy(findChar(s,d)),time:Date.now()};
 }
+// Published snapshots are immutable. Resolve a merged ID only when reusing it.
+const removedIds=new Set(CAST_V3.removed);
+const replacement=key=>Object.hasOwn(CAST_V3.aliases,key)?CAST_V3.aliases[key]:key;
+function canRestore(s,snap){
+  const key=snap.draft.character;
+  return removedIds.has(key)?s.cast.some(c=>c.id===replacement(key)):!!(findChar(s,snap.draft)||snap.character?.id);
+}
 function restore(s,snap){
   const d=copy(snap.draft);
-  if(!findChar(s,d)&&snap.character?.id)s.cast.push({tags:[],...copy(snap.character)});
-  if(!findChar(s,d))throw Error("この条件に対応するキャラが見つかりません");
+  if(!canRestore(s,snap))throw Error("この条件に対応するキャラは登録されていません");
+  d.character=replacement(d.character);
+  if(!findChar(s,d))s.cast.push({tags:[],...copy(snap.character)});
   if(snap.format){
     if(JSON.stringify(snap.format)===JSON.stringify({...s.format,style:s.style}))delete d.recipe;
     else d.recipe=copy(snap.format);
@@ -166,14 +188,39 @@ function restore(s,snap){
   s.world=stageOf(s)?.worldMode||snap.world;
   if(snap.profile&&JSON.stringify(profiles(s))!==JSON.stringify(snap.profile))d.personal=copy(snap.profile);
 }
-// Apply the new defaults once. Never override favorites or an explicit lock.
+// Apply only this release's changes once, including to pre-revision-2 backups.
 function refreshCast(s){
-  if(s.castRevision>=2)return s;
-  const retired=new Set(CAST.filter(c=>c.retiredIn===2).map(c=>c.id));
+  if(s.castRevision>=castRevision)return s;
+  const {rename,height,resume,added}=CAST_V3;
+  const stock=new Map(CAST.map(c=>[c.id,c]));
+  // A partial backup may have only the obsolete copy of a merged character.
+  const merged=s.cast.filter(c=>Object.hasOwn(CAST_V3.aliases,c.id)).map(c=>replacement(c.id));
+  s.cast=s.cast.filter(c=>!removedIds.has(c.id));
+  for(const id of merged)if(stock.has(id)&&!s.cast.some(c=>c.id===id))s.cast.push(copy(stock.get(id)));
   for(const c of s.cast){
-    if(retired.has(c.id)&&!c.favorite&&!(c.id===s.draft.character&&s.locks.character))c.archived=true;
+    const next=stock.get(c.id);
+    if(!next)continue;
+    if(rename.includes(c.id))c.name=next.name;
+    if(resume.includes(c.id))c.archived=false;
+    if(height.includes(c.id)||(c.heightStatus!=="custom"&&c.heightCm===next.heightCm)){
+      c.heightText=next.heightText;c.heightCm=next.heightCm;
+      delete c.heightSource;delete c.heightStatus;
+    }
   }
-  s.castRevision=2;
+  for(const id of added){
+    const c=stock.get(id);
+    if(c&&!s.cast.some(x=>x.id===id||x.work===c.work&&x.name===c.name))s.cast.push(copy(c));
+  }
+  // Never broaden a deleted character's personal settings to the entire cast.
+  for(const item of [...s.notes,...s.personas])if(item.char)item.char=replacement(item.char);
+  s.draft.character=replacement(s.draft.character);
+  if(!findChar(s)){
+    const fallback=s.cast.find(c=>c.id===openingDraft.character&&!c.archived)??s.cast.find(c=>!c.archived)??s.cast[0];
+    s.draft.character=fallback.id;
+    delete s.draft.personal;
+    s.locks.character=false;
+  }
+  s.castRevision=castRevision;
   return s;
 }
 function migrate(old){
@@ -254,8 +301,9 @@ function validate(s){
     }
     s.promptRevision=promptRevision;
   }
+  refreshCast(s);
   compose(s);
-  return refreshCast(s);
+  return s;
 }
 
 // Only upgrade the untouched opening example on startup, never on explicit import.

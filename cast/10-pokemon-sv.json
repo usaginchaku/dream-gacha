@@ -1,0 +1,23 @@
+{
+  "work": "ポケットモンスター スカーレット・バイオレット",
+  "characters": [
+    {"id": "pack-cc25a45a8db86f", "name": "フトゥー博士", "series": "パルデア地方", "draw": 0, "tags": ["知識職", "知的", "年上系"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-5a1e9b9911e187", "name": "ペパー", "series": "アカデミー", "draw": 1, "tags": ["誠実", "年下系", "不器用", "優しい"], "heightText": "約165cm", "heightStatus": "推定", "heightSource": "https://bulbapedia.bulbagarden.net/wiki/List_of_human_character_heights", "heightNote": "公式フィギュアからの換算"},
+    {"id": "pack-97b32621ffb198", "name": "クラベル", "series": "アカデミー", "draw": 0, "tags": ["個性的", "指導者", "誠実", "年上系"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-b32a47ee8ba4d2", "name": "ジニア", "series": "アカデミー", "draw": 1, "tags": ["指導者", "知的", "年上系", "優しい"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-c5cc223dce1092", "name": "セイジ", "series": "アカデミー", "draw": 0, "tags": ["個性的", "指導者", "年上系", "明るい"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-df6dcb65acdeb4", "name": "サワロ", "series": "アカデミー", "draw": 0, "tags": ["指導者", "体格がいい", "年上系", "優しい"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-912475549f4154", "name": "グルーシャ", "series": "ジム・ポケモンリーグ", "draw": 1, "tags": ["年下系", "美形", "不器用", "冷静"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-a6a2da1360ff35", "name": "コルサ", "series": "ジム・ポケモンリーグ", "draw": 0, "tags": ["個性的", "情熱的", "職人系", "年上系"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-770b51931568bf", "name": "ハイダイ", "series": "ジム・ポケモンリーグ", "draw": 0, "tags": ["体格がいい", "年上系", "包容力", "明るい"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-91994b792f0776", "name": "アオキ", "series": "ジム・ポケモンリーグ", "draw": 0, "tags": ["一般人", "寡黙", "年上系", "冷静"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-5c8e02e55a284f", "name": "ハッサク", "series": "ジム・ポケモンリーグ", "draw": 0, "tags": ["指導者", "情熱的", "年上系", "優しい"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-59ac2892ba13aa", "name": "ピーニャ", "series": "スター団", "draw": 0, "tags": ["戦闘系", "知的", "年下系", "冷静"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-ac68dd04475d54", "name": "シュウメイ", "series": "スター団", "draw": 1, "tags": ["個性的", "誠実", "戦闘系", "年下系"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-7880c324b00c80", "name": "オルティガ", "series": "スター団", "draw": 1, "tags": ["強気", "戦闘系", "年下系", "不器用"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-9e4464feb0b722", "name": "スグリ", "series": "ゼロの秘宝・キタカミ", "draw": 1, "tags": ["ライバル", "気弱", "年下系", "不器用", "負けず嫌い"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-ab86327b87c4b6", "name": "シアノ", "series": "ゼロの秘宝・ブルーベリー学園", "draw": 0, "tags": ["マイペース", "指導者", "知的", "年上系"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-60d63744109431", "name": "アカマツ", "series": "ゼロの秘宝・ブルーベリー学園", "draw": 0, "tags": ["情熱的", "戦闘系", "年下系", "明るい"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-3815a1872ad44d", "name": "カキツバタ", "series": "ゼロの秘宝・ブルーベリー学園", "draw": 1, "tags": ["マイペース", "戦闘系", "挑発的", "年下系"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"}
+  ]
+}

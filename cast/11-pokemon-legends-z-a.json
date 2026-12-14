@@ -1,0 +1,16 @@
+{
+  "work": "Pokémon LEGENDS Z-A",
+  "characters": [
+    {"id": "pack-824f19c6811b79", "name": "ガイ", "series": "MZ団", "draw": 0, "tags": ["強気", "戦闘系", "年下系", "明るい", "優しい"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-c684a4c726df8c", "name": "デウロ", "series": "MZ団", "draw": 0, "tags": ["誠実", "戦闘系", "年下系", "明るい"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-afd3b245b176a7", "name": "ピュール", "series": "MZ団", "draw": 0, "tags": ["気弱", "個性的", "職人系", "年下系"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-396e804a6f935c", "name": "マスカット", "series": "クエーサー社", "draw": 0, "tags": ["一般人", "誠実", "体格がいい", "年上系"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-17aec4d24e2e79", "name": "AZ", "series": "ミアレシティ", "draw": 0, "tags": ["寡黙", "個性的", "体格がいい", "年上系"], "heightText": "約300cm", "heightStatus": "推定", "heightSource": "インポートデータ（出典未指定）"},
+    {"id": "pack-d17e0ecf492e00", "name": "タラゴン", "series": "ミアレシティ", "draw": 0, "tags": ["職人系", "年上系", "包容力"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-446264a67f00ad", "name": "シロー", "series": "ミアレシティ", "draw": 1, "tags": ["一途", "情熱的", "誠実", "体格がいい", "年上系", "美形", "包容力", "明るい", "優しい"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-aa663e9f44b740", "name": "カラスバ", "series": "サビ組", "draw": 1, "tags": ["キザ", "悪役", "危険", "強気", "個性的", "策士", "色気", "知的", "挑発的", "年上系", "冷静"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-d40c1824aef794", "name": "ジプソ", "series": "サビ組", "draw": 0, "tags": ["一途", "荒っぽい", "戦闘系", "年上系"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-2da8c360e0a0bd", "name": "グリ", "series": "ミアレシティ", "draw": 0, "tags": ["戦闘系", "年上系", "冷静"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"},
+    {"id": "pack-9a9afc802f9d7f", "name": "F", "series": "ミアレシティ", "draw": 0, "tags": ["戦闘系", "年上系", "冷静"], "heightStatus": "不明", "heightSource": "インポート時に公称出典未指定"}
+  ]
+}
