@@ -125,11 +125,11 @@ function render(changed=[]){
   $('[data-act="filters"]').classList.toggle("on",Object.values(s.filter).some(v=>typeof v==="object"?Object.values(v).some(Boolean):v));
   $("#rows").innerHTML=keys.map((k,i)=>{
     const lock=!!s.locks[k],t=labels[k];
-    const content=i?'<span class="condition">'+esc(s.draft[k]||"指定なし")+'</span>':'<strong>'+esc(nameOf(c))+'</strong><small>'+esc(shortWork(c))+'</small>';
+    const content=i?'<span class="condition">'+esc(s.draft[k]||"指定なし")+'</span>':'<strong>'+esc(nameOf(c))+'</strong>'+workCaption(c);
     const mark=icon(["user","heart","scene","moon","spark"][i]);
     const color=["#e0baff","#ffb5d0","#9ccfff","#ffdb96","#99e6df"][i];
     return '<div class="row '+(lock?"fixed":"")+'" style="--color:'+color+'">'+
-      '<button data-act="pick" data-id="'+k+'" class="rowEdit" aria-label="'+esc(t+" "+(i?s.draft[k]||"指定なし":nameOf(c)+" "+shortWork(c)))+'" title="'+t+'を編集">'+
+      '<button data-act="pick" data-id="'+k+'" class="rowEdit" aria-label="'+esc(t+" "+(i?s.draft[k]||"指定なし":nameOf(c)+" "+workOf(c)))+'" title="'+t+'を編集">'+
       '<span class="medal">'+mark+'</span><span class="sr">'+t+' </span>'+
       '<span class="value '+(changed.includes(k)?"rolled":"")+'">'+content+'</span>'+icon("right")+'</button>'+
       '<div class="rowtools">'+ib("lock",t+(lock?"の固定を解除":"を固定"),lock?"lock":"unlock",k,lock)+
@@ -692,8 +692,9 @@ Object.assign(actions,{
 });
 
 // Keep the full series and unabridged conditions in the prompt and the editor.
-function shortWork(c){
-  return c?.series?.length>12?c.work:workOf(c);
+function workCaption(c){
+  const work=c?.work||"",series=c?.series?.length<=12?c.series:"";
+  return '<small data-work="'+esc(work)+'" data-series="'+esc(series)+'">'+esc(series?workOf(c):work)+'</small>';
 }
 // A cached HTML page may still load app.js without the new typography helper.
 function fitRows(){

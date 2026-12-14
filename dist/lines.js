@@ -7,6 +7,12 @@ function breakCost(left,right,word,name){
   if(!right)return 0;
   if(/^[、。，．？！：；・ーっゃゅょぁぃぅぇぉッャュョァィゥェォ々）〉」』】)／]/.test(right)||/[（〈「『【(]$/.test(left))return 200;
   if(/[、。！？／\s]$/.test(left))return 0;
+  if(name==="work"){
+    if(/^\s/.test(right)||/[a-zA-Z0-9]$/.test(left)&&/^[a-zA-Z0-9]/.test(right))return 100;
+    if(/[一-龠ァ-ヺ]$/.test(left)&&/^[A-Za-z]/.test(right))return 2;
+    if(/・$/.test(left)||/ッ[ァ-ヺ]$/.test(left))return 6;
+    return word?24:38;
+  }
   if(name){
     if(/^[（(]/.test(right)||/・$/.test(left))return 0;
     if(/[（(][^）)]*$/.test(left)&&right.includes("部"))return 90;
@@ -63,7 +69,7 @@ function layoutText(node,name){
   }
   let plan=linePlan(text,position,width,name);
   // Shrink a long name slightly if that avoids splitting a surname or a series tag.
-  if(name&&plan.lines.length>1){
+  if(name===true&&plan.lines.length>1){
     for(let size=Math.ceil(base)-1;size>=Math.max(14,base*.78);size--){
       const next=linePlan(text,i=>position(i)*size/base,width,true);
       if(next.cost+12<plan.cost){
@@ -79,11 +85,27 @@ function layoutText(node,name){
     node.append(line);
   });
 }
+// A title always gets its full width. Keep short series labels together.
+function layoutWork(node){
+  if(!node)return;
+  const {work,series}=node.dataset;
+  if(!work)return;
+  node.textContent=work;
+  layoutText(node,"work");
+  if(!series||node.querySelector("br"))return;
+  const full=work+" / "+series;
+  node.textContent=full;
+  node.classList.add("measuring");
+  const fits=node.scrollWidth<=node.clientWidth;
+  node.classList.remove("measuring");
+  if(!fits)node.replaceChildren(work,document.createElement("br"),series);
+}
 function fitConditions(){
   const rows=document.querySelector("#rows"),name=rows.querySelector("strong");
   if(!name||!rows.clientWidth)return;
   const conditions=Array.from(rows.querySelectorAll(".condition"));
   layoutText(name,true);
+  layoutWork(rows.querySelector("small"));
   for(const el of conditions){
     el.style.webkitLineClamp="unset";
     layoutText(el,false);

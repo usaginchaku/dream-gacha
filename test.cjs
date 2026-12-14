@@ -379,3 +379,26 @@ test("助詞や活用語尾を取り残さず、文字のまとまりを保つ",
   const emoji="🌙👩‍🎨";
   assert.deepEqual(linePlan(emoji,i=>i,2).lines,["🌙","👩‍🎨"]);
 });
+test("作品名は全22作品を保持し、空白や中黒で折り返す",()=>{
+  const works=new Set(initial().cast.map(c=>c.work));
+  const split=(text,width)=>linePlan(text,i=>i,width,"work").lines;
+  for(const work of works)for(const width of [11,13,16]){
+    const lines=split(work,width);
+    assert.equal(lines.join(""),work);
+    assert.ok(lines.every(line=>line.length<=width&&!/^[・ーッ]/.test(line)));
+  }
+  const title="ディズニー ツイステッドワンダーランド";
+  assert.deepEqual(split(title,13),["ディズニー ","ツイステッドワンダーランド"]);
+  assert.deepEqual(split(title,12),["ディズニー ツイステッド","ワンダーランド"]);
+  assert.deepEqual(split("夜の図書館・雪の街の物語",8),["夜の図書館・","雪の街の物語"]);
+});
+test("長い所属名を省くときも正式な作品名を表示し、コピーには両方を収録",()=>{
+  const s=initial(),c=s.cast.find(x=>x.name==="デイヴィス・クルーウェル");
+  const app=readFileSync(__dirname+"/dist/app.js","utf8");
+  const caption=new Function("esc",source+"\n"+app.slice(app.indexOf("function workCaption("),app.indexOf("function fitRows("))+";return workCaption")(x=>x);
+  s.draft.character=c.id;
+  const prompt=compose(s);
+  assert.ok(caption(c).includes(">"+c.work+"</small>"));
+  assert.ok(prompt.includes(c.work)&&prompt.includes(c.series));
+  assert.equal(compose(s),prompt);
+});
