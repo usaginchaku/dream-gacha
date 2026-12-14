@@ -162,6 +162,21 @@ function modal(title,html,buttons="",back=null){
   $("#close").focus({preventScroll:true});body.scrollTop=0;
 }
 dlg.addEventListener("close",showSaved);
+// Only ask on user dismissal of an edited form, never on successful save.
+function watchEdits(...ids){
+  const controls=ids.map(id=>$("#"+id));
+  const value=el=>el.type==="checkbox"?el.checked:el.value;
+  const originals=controls.map(value);
+  context.dirty=()=>controls.some((el,i)=>value(el)!==originals[i]);
+}
+function canDismiss(){
+  return !dlg.inert&&(!context.dirty?.()||confirm("保存していない変更を破棄しますか？"));
+}
+dlg.addEventListener("cancel",e=>{if(!canDismiss())e.preventDefault()});
+async function persistReplacement(data){
+  dlg.inert=true;
+  try{await storeState(data)}finally{dlg.inert=false}
+}
 function close(){dlg.close();route=null}
 function back(){if(route)route();else close()}
 function finish(t){close();commit();if(t)message(t)}
@@ -182,7 +197,7 @@ function choices(list,isHistory){
   context.list=list;context.isHistory=isHistory;
 }
 Object.assign(actions,{
-  menu,back,close,
+  menu,back:()=>{if(canDismiss())back()},close:()=>{if(canDismiss())close()},
   lock:k=>{
     s.locks[k]=!s.locks[k];commit();
     const active=$('[data-act="lock"][data-id="'+k+'"]');
@@ -194,11 +209,11 @@ Object.assign(actions,{
 });
 document.addEventListener("click",async e=>{
   const button=e.target.closest("[data-act]");
-  if(!button||loading)return;
+  if(!button||loading||dlg.inert)return;
   try{await actions[button.dataset.act](button.dataset.id,button)}
   catch(err){message(err.message);if(!(err instanceof Error))console.error(err)}
 });
-dlg.addEventListener("click",e=>{if(e.target===dlg&&!(e.clientX>=dlg.getBoundingClientRect().left&&e.clientX<=dlg.getBoundingClientRect().right&&e.clientY>=dlg.getBoundingClientRect().top&&e.clientY<=dlg.getBoundingClientRect().bottom))close()});
+dlg.addEventListener("click",e=>{if(e.target===dlg&&!(e.clientX>=dlg.getBoundingClientRect().left&&e.clientX<=dlg.getBoundingClientRect().right&&e.clientY>=dlg.getBoundingClientRect().top&&e.clientY<=dlg.getBoundingClientRect().bottom))actions.close()});
 async function init(){
   document.querySelector("main").inert=true;
   try{
@@ -293,11 +308,13 @@ function editChar(v){
   modal(v?"キャラを編集":"キャラを追加",input("charName","名前",c.name)+input("charWork","作品",c.work||prev.work)+input("charSeries","部・シリーズ",c.series)+input("charHeight","身長（cm）",c.heightCm||"","","number")+input("charTags","タグ（カンマ区切り）",c.tags.join("、"))+check("charFav","お気に入り",c.favorite)+check("charRest","お休み（抽選対象から外す）",c.archived),
    (v?btn("charNotes","カルテ","book","border",v):"")+main("saveChar","保存する","check",v),()=>characters(true,prev));
   context.prev=prev;
+  watchEdits("charName","charWork","charSeries","charHeight","charTags","charFav","charRest");
 }
 function saveChar(v){
   const c=s.cast.find(c=>c.id===v)||{id:id()},height=Number(val("charHeight"))||null;
-  if(c.id===s.draft.character&&c.work!==val("charWork"))delete s.draft.personal;
   if(!val("charName")||!val("charWork"))throw Error("名前と作品を入力してください");
+  if($("#charHeight").validity.badInput||height!==null&&(!Number.isFinite(height)||height<=0))throw Error("身長は正の数で入力してください");
+  if(c.id===s.draft.character&&c.work!==val("charWork"))delete s.draft.personal;
   if(height!==c.heightCm)Object.assign(c,{heightCm:height,heightText:height?height+"cm":"",heightStatus:"custom",heightSource:""});
   Object.assign(c,{name:val("charName"),work:val("charWork"),series:val("charSeries"),tags:unique(val("charTags").split(/[、,，]/).map(x=>x.trim()).filter(Boolean)),favorite:$("#charFav").checked,archived:$("#charRest").checked});
   if(!v)s.cast.unshift(c);
@@ -328,7 +345,10 @@ function profile(standard=false,selected=findChar(s).work){
     area("common","共通の夢主設定",p.common,6)+
     (standard?select("work","作品",pairs(works()),selected):"")+area("personal",standard?"作品別の設定":selected,p.work,4),
     (standard?"":btn("profileReset","標準に戻す"))+main("profileSave","保存する"),standard?settings:null);
+  watchEdits("common","personal");
   context.standard=standard;context.byWork={...s.byWork};context.selected=selected;
+  if(standard)context.dirty=()=>val("common")!==s.hero.trim()||
+    Object.entries({...context.byWork,[context.selected]:val("personal")}).some(([key,text])=>text!==(s.byWork[key]||""));
   if(standard)$("#work").onchange=()=>{
     context.byWork[context.selected]=val("personal");context.selected=val("work");$("#personal").value=context.byWork[context.selected]||"";
   };
@@ -338,6 +358,7 @@ function extra(){
     area("free","AIへのリクエスト",s.draft.free,6,"例　相手視点で。最後まで告白はしないでほしい。")+
     hint("引き直しても残ります。不要になったらクリアしてください。"),
     btn("clearExtra","クリア")+main("extraSave","反映する"));
+  watchEdits("free","sub");
 }
 function notes(char=s.draft.character,parent=null){
   const c=s.cast.find(c=>c.id===char);
@@ -353,7 +374,7 @@ function editNote(v){
     select("scope","適用範囲",[["","すべての世界観"],...worldOptions(),...stageOptions().slice(1)],n.stage||n.world||"")+
     check("enabled","条件が合うときに使う",n.enabled),
     (v?btn("deleteNote","削除","trash","danger",v):"")+main("saveNote","保存する","check",v),()=>notes(char,parent));
-  context.n=n;
+  context.n=n;watchEdits("title","memo","scope","enabled");
 }
 function currentPrompt(){
   const base=compose(s);return edited?.base===base?edited.value:base;
@@ -411,7 +432,7 @@ Object.assign(actions,{
   },
   extra,extraSave:()=>{s.draft.sub=val("sub");s.draft.free=val("free");finish()},
   clearExtra:()=>{$("#sub").value="";$("#free").value=""},
-  notes:()=>notes(),charNotes:v=>{const prev=context.prev;notes(v,()=>characters(true,prev))},
+  notes:()=>notes(),charNotes:v=>{if(!canDismiss())return;const prev=context.prev;notes(v,()=>characters(true,prev))},
   noteToggle:v=>{const n=s.notes.find(n=>n.id===v);n.enabled=!n.enabled;commit();notes(context.char,context.parent)},
   editNote,saveNote:v=>{
     if(!val("memo"))throw Error("内容を入力してください");
@@ -431,6 +452,7 @@ function saveBook(v=""){
     input("title","タイトル",oldName)+area("novel","小説の本文（任意）",b?.body,7,"AIの出力をここに貼り付け")+btn("split","本文の1行目をタイトルにする","","chip")+
     area("memo","メモ",b?.memo,2,"生成モデル、好きな場面など")+check("liked","お気に入り",b?.favorite),
     main("saveBook","保存する","bookmark",v),b?()=>read(v):null);
+  watchEdits("title","novel","memo","liked");
 }
 function shelf(){
   modal("本棚",input("query","","","タイトル・キャラ・本文・メモで検索","search")+
@@ -449,8 +471,10 @@ function read(v){
     '<div class="flex">'+btn("save",b.body?"編集":"小説を追加","pen","chip",v)+btn("exportBook","書き出し","file","chip",v)+btn("deleteBook","削除","trash","chip danger",v)+'</div>'+
     (b.memo?'<div class="box">'+esc(b.memo)+'</div>':"")+(b.body?'<article class="reader">'+esc(b.body)+'</article>':"")+
     '<div class="box">'+esc(b.snap.draft.situation)+hint(summary(b.snap))+'</div><details><summary>保存時のプロンプト</summary>'+area("saved","",b.prompt,10)+'</details>',
-    btn("useBook","条件を使う","roll","border",v)+main("copyBook","プロンプトをコピー","copy",v),shelf);
+    (b.snap.draft.character&&(findChar(s,b.snap.draft)||b.snap.character?.id)?btn("useBook","条件を使う","roll","border",v):"")+
+    (b.prompt.trim()?main("copyBook","プロンプトをコピー","copy",v):""),shelf);
   $("#saved").readOnly=true;
+  $("#saved").closest("details").hidden=!b.prompt.trim();
 }
 function download(name,t,type="application/json"){
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([t],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
@@ -468,7 +492,7 @@ Object.assign(actions,{
     }
     button.disabled=true;
     try{
-      await storeState({...s,books});
+      await persistReplacement({...s,books});
       s.books=books;
       if(v){read(v);message("更新しました")}
       else{
@@ -484,7 +508,12 @@ Object.assign(actions,{
   },
   useBook:v=>{remember();restore(s,s.books.find(b=>b.id===v).snap);edited=null;finish("条件を復元しました。カルテと固定文は現在の設定を使います")},
   copyBook:v=>clipboard(s.books.find(b=>b.id===v).prompt),
-  deleteBook:v=>{if(confirm("この記録を削除しますか？")){s.books=s.books.filter(b=>b.id!==v);commit();shelf()}},
+  deleteBook:async v=>{
+    if(!confirm("この記録を削除しますか？"))return;
+    const books=s.books.filter(b=>b.id!==v);
+    await persistReplacement({...s,books});
+    s.books=books;shelf();
+  },
   exportBook:v=>{const b=s.books.find(b=>b.id===v);download("yume-"+v+".txt",[b.name,b.body,b.memo,b.prompt].filter(Boolean).join("\n\n"),"text/plain")}
 });
 function settings(){
@@ -502,33 +531,41 @@ function writing(){
     '<div class="flex">'+btn("defaultBase","標準 Ver."+promptRevision+" に戻す","roll","chip")+'</div>'+
     (s.templates.length?select("version","過去の固定文",[["","過去の文を読み込む"],...s.templates.map((t,i)=>[String(i),date(t.time)+"　"+t.base.slice(0,24)])]):""),
     main("saveWriting","保存する"),settings);
+  watchEdits("style","base","model","wrap");
   if($("#version"))$("#version").onchange=()=>{if(val("version"))$("#base").value=s.templates[+val("version")].base};
 }
 function pools(k="relationship"){
   modal("ガチャ候補",'<div class="flex">'+fields.map(x=>chip("poolTab",labels[x],x,k===x)).join("")+'</div>'+hint("1行に1候補。空行と重複は保存時に取り除きます。")+
     area("pool",labels[k],s.pools[k].join("\n"),14),btn("poolReset","標準に戻す","roll")+main("savePool","保存する"),settings);
-  context.k=k;
+  context.k=k;watchEdits("pool");
 }
 function stages(v=""){
   modal("舞台設定",select("stage","舞台",[...stageOptions().slice(1),["","新しい舞台を追加"]],v||s.stages[0]?.id||"")+'<div id="stageForm"></div>',main("saveStage","保存する"),settings);
   const update=()=>{const t=s.stages.find(t=>t.id===val("stage"));$("#stageForm").innerHTML=input("title","名前",t?.title)+select("mode","世界観",worldOptions(),t?.worldMode||"modern")+area("stageText","AIに渡す設定",t?.body,9)};
-  $("#stage").onchange=update;update();
+  let current;
+  const loadStage=()=>{current=val("stage");update();watchEdits("title","mode","stageText")};
+  $("#stage").onchange=()=>{if(canDismiss())loadStage();else $("#stage").value=current};
+  loadStage();
 }
 function backup(){
   modal("データ管理",'<h3>バックアップ</h3>'+hint("キャラ・カルテ・条件・履歴・小説を含むデータを書き出します。ファイルの扱いにご注意ください。")+
     '<div class="flex">'+btn("export","全データを書き出す","file")+'</div><h3>データを読み込む</h3>'+
     hint("この版のバックアップ、または旧版の完全バックアップ v4 に対応。旧版ではキャラ・候補・夢主・固定文・本棚などを取り込みます。旧版の絞り込みや版履歴は引き継ぎません。カルテと補足はオフで取り込むため適用範囲をご確認ください。")+
     '<label class="btn" for="file">JSONファイルを選択</label><input hidden type="file" id="file" accept=".json,application/json"><div id="info"></div>',"",settings);
+  let selection=0;
   $("#file").onchange=async e=>{
+    const ticket=++selection;
     const file=e.target.files[0];if(!file)return;
     $("#actions").innerHTML="";
     try{
-      const data=JSON.parse(await file.text());
+      const raw=await file.text();
+      if(!dlg.open||e.target!==$("#file")||ticket!==selection)return;
+      const data=JSON.parse(raw);
       const next=data.schema==="yume-gacha.starlit"&&data.version===1?data.data:data.schema==="dream-gacha.full-backup"&&data.version===4?migrate(data.data):null;
-      context.next=validate(next);
+      context.next=validateImport(next);
       $("#info").innerHTML='<p class="warning">現在のデータをキャラ'+next.cast.length+'人、本棚'+next.books.length+'件のデータで置き換えます。必要なら先に書き出してください。</p>';
       $("#actions").innerHTML=main("import","置き換えて読み込む");
-    }catch{$("#info").innerHTML=hint("ファイルを読み込めません。形式とバージョンを確認してください。")}
+    }catch{if(dlg.open&&e.target===$("#file")&&ticket===selection)$("#info").innerHTML=hint("ファイルを読み込めません。形式とバージョンを確認してください。")}
   };
 }
 Object.assign(actions,{
@@ -540,7 +577,9 @@ Object.assign(actions,{
   },
   pools:()=>pools(),poolTab:v=>{if($("#pool").value===s.pools[context.k].join("\n")||confirm("未保存の変更を破棄して切り替えますか？"))pools(v)},
   poolReset:()=>{$("#pool").value=SEED.pools[context.k].join("\n")},
-  savePool:()=>{s.pools[context.k]=unique(val("pool").split("\n").map(x=>x.trim()).filter(Boolean));s.filter.categories[context.k]="";commit();back();message("候補を保存しました")},
+  savePool:()=>{const pool=unique(val("pool").split("\n").map(x=>x.trim()).filter(Boolean));
+    if(!pool.length)throw Error("候補を1件以上入力してください");
+    s.pools[context.k]=pool;s.filter.categories[context.k]="";commit();back();message("候補を保存しました")},
   stages,saveStage:()=>{
     const t={id:val("stage")||id(),title:val("title"),body:val("stageText"),worldMode:val("mode")};
     if(!t.title||!t.body)throw Error("名前と設定を入力してください");
@@ -548,7 +587,7 @@ Object.assign(actions,{
     if(s.stage===t.id)s.world=t.worldMode;commit();back();message("舞台を保存しました")
   },
   backup,export:()=>download("yume-gacha-"+new Date().toISOString().slice(0,10)+".json",JSON.stringify({schema:"yume-gacha.starlit",version:1,data:s})),
-  import:async()=>{const data=context.next;if(!confirm("現在のデータを置き換えますか？"))return;await storeState(data);s=data;edited=null;finish("読み込みました")}
+  import:async()=>{const data=context.next;if(!confirm("現在のデータを置き換えますか？"))return;await persistReplacement(data);s=data;edited=null;close();render();message("読み込みました")}
 });
 function twist(skip=[]){
   const list=suggestions(s.draft,skip);

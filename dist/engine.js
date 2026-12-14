@@ -59,9 +59,24 @@ function draw(s,only=null,count=1){
       const list=fresh.length?fresh:other.length?other:options;
       d[k]=list[Math.floor(Math.random()*list.length)];
     }
+    // Small pools can repeat a full combination even when each field varies.
+    const repeated=()=>out.some(p=>changing.every(k=>p[k]===d[k]));
+    if(repeated()){
+      for(const k of changing){
+        const prev=d[k];
+        const alternative=pools[k].find(x=>{
+          if(x===prev||x===s.draft[k])return false;
+          if(k==="relationship"&&incompatible(x,d.situation))return false;
+          if(k==="situation"&&incompatible(d.relationship,x))return false;
+          return !out.some(p=>changing.every(j=>p[j]===(j===k?x:d[j])));
+        });
+        if(alternative!==undefined){d[k]=alternative;break}
+      }
+      if(repeated())continue;
+    }
     if(d.situation!==s.draft.situation)delete d.twist;
     if(d.character!==s.draft.character)delete d.personal;
-    if(!out.some(p=>keys.every(k=>d[k]===p[k])))out.push(d);
+    out.push(d);
   }
   if(out.length===1&&changing.every(k=>out[0][k]===s.draft[k]))throw Error("ほかの候補がありません。絞り込みをゆるめてください");
   return out;
@@ -110,7 +125,8 @@ function restore(s,snap){
   const d=copy(snap.draft);
   if(!findChar(s,d)&&snap.character?.id)s.cast.push({tags:[],...copy(snap.character)});
   if(!findChar(s,d))throw Error("この条件に対応するキャラが見つかりません");
-  s.draft=d;s.world=snap.world;s.stage=snap.stage;s.locks=copy(snap.locks);
+  s.draft=d;s.stage=snap.stage;s.locks=copy(snap.locks);
+  s.world=stageOf(s)?.worldMode||snap.world;
 }
 // Apply the new defaults once. Never override favorites or an explicit lock.
 function refreshCast(s){
@@ -144,6 +160,24 @@ function migrate(old){
     const x=item.snapshot||{},c=x.character;
     const d={...Object.fromEntries(fields.map(k=>[k,x[k]||""])),character:c?.id||"",free:x.freeExtra||"",sub:x.supportingSituation||"",personal:{common:x.protagonistProfile||"",work:x.workProtagonistProfile||""}};
     s.books.push({id:id(),name:item.title||item.name||"無題",body:item.body||"",memo:item.memo||"",favorite:!!item.favorite,prompt:item.promptSnapshot||x.prompt||"",snap:{draft:d,character:c,world:x.worldMode||"canon",stage:"",locks:{},time:Date.parse(item.createdAt)||Date.now()}});
+  }
+  return s;
+}
+function validateImport(s){
+  validate(s);
+  const fail=()=>{throw Error("バックアップ内のデータが不正です")};
+  for(const items of [s.cast,s.stages,s.notes,s.books]){
+    const ids=new Set();
+    for(const item of items){
+      if(typeof item.id!=="string"||!item.id.trim()||ids.has(item.id))fail();
+      ids.add(item.id);
+    }
+  }
+  const validChar=c=>typeof c.name==="string"&&typeof c.work==="string"&&
+    [c.series,c.heightText].every(x=>x==null||typeof x==="string");
+  if(!s.cast.every(validChar))fail();
+  for(const x of [...s.history,...s.books.map(b=>b.snap)]){
+    if(x.character&&(!validChar(x.character)||x.character.id!==x.draft.character))fail();
   }
   return s;
 }

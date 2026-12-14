@@ -2,8 +2,8 @@ const {readFileSync} = require('node:fs');
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
 const source = ['cast','seed','engine','twists'].map(file => readFileSync(__dirname+'/dist/'+file+'.js','utf8')).join('\n');
-const {initial,validate,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate} =
-  new Function(source+'\nreturn {initial,validate,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate}')();
+const {initial,validate,validateImport,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate} =
+  new Function(source+'\nreturn {initial,validate,validateImport,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate}')();
 test('キャラ・舞台・候補',()=>{
   const s=validate(initial());
   assert.equal(new Set(s.cast.map(c=>c.id)).size,1303);
@@ -193,4 +193,41 @@ test("一時モードは書き込まず、再試行失敗や容量不足後も�
   await assert.rejects(db.write(s),/空き容量/);
   await db.write(s);
   assert.deepEqual(db.writes,[false]);
+});
+test('候補が各2件でも3連で別の組み合わせを3つ提示する',()=>{
+  const s=initial();
+  s.locks={character:true,relationship:true,situation:true};
+  s.pools.mood=['甘い','切ない'];s.pools.extra=['手を繋ぐ','名前を呼ぶ'];
+  const fixedDraw=new Function('Math',source+';return draw')({random:()=>0,floor:Math.floor});
+  const list=fixedDraw(s,null,3);
+  assert.equal(new Set(list.map(x=>x.mood+x.extra)).size,3);
+});
+test('舞台の世界観を変更した後は履歴から戻しても矛盾しない',()=>{
+  const s=initial();
+  s.stage=s.stages[0].id;s.world='modern';
+  const prev=snapshot(s);s.stages[0].worldMode='school';
+  restore(s,prev);assert.equal(s.world,'school');
+});
+test('破損した本棚・キャラデータを復元前に拒否する',()=>{
+  const s=initial(),b={id:'book',snap:snapshot(s),name:'一冊',body:'',prompt:'本文'};
+  s.books=[b];validateImport(s);s.books=[b,{...b}];assert.throws(()=>validateImport(s));
+  s.books=[b];b.snap.character.name=42;assert.throws(()=>validateImport(s));
+  s.books=[];s.cast.push(s.cast[0]);assert.throws(()=>validateImport(s));
+});
+test('キャラ編集で検証エラーになっても今回の夢主設定を消さない',()=>{
+  const app=readFileSync(__dirname+'/dist/app.js','utf8');
+  const s=initial();s.draft.personal={common:'今回の設定',work:'作品別'};
+  const save=new Function('s','val',app.slice(app.indexOf('function saveChar('),app.indexOf('Object.assign(actions',app.indexOf('function saveChar(')))+';return saveChar')(s,()=> '');
+  assert.throws(()=>save(s.draft.character),/名前と作品/);
+  assert.equal(s.draft.personal.common,'今回の設定');
+});
+test('フォームの誤閉じ防止と、保存失敗時の操作復帰',async()=>{
+  const app=readFileSync(__dirname+'/dist/app.js','utf8');
+  const dlg={inert:false,addEventListener(){}},field={value:"最初"};
+  const api=new Function("dlg","$","confirm","storeState","const context={};"+app.slice(app.indexOf('function watchEdits('),app.indexOf('function close()'))+';return {watchEdits,canDismiss,persistReplacement}')(dlg,()=>field,()=>false,async()=>{throw Error("保存失敗")});
+  api.watchEdits("title");assert.equal(api.canDismiss(),true);
+  field.value="変更";assert.equal(api.canDismiss(),false);
+  field.value="最初";const pending=api.persistReplacement({});
+  assert.equal(api.canDismiss(),false);await assert.rejects(pending,/保存失敗/);
+  assert.equal(api.canDismiss(),true);
 });
