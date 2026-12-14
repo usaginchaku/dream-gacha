@@ -193,7 +193,7 @@ function summary(x){
 }
 function choices(list,isHistory){
   modal(isHistory?"ガチャ履歴":"3連ガチャ",
-    '<div class="stack" style="margin-top:14px">'+(list.map((x,i)=>entry("useChoice",x.draft.situation||"シチュ指定なし",(isHistory?date(x.time)+"　":"")+summary(x),"spark",i)).join("")||hint("ガチャを回すと、ここに前の結果が残ります。"))+'</div>',isHistory?"":main("three","もう一度3連","roll"));
+    '<div class="stack" style="margin-top:14px">'+(list.map((x,i)=>isHistory&&!canRestore(s,x)?hint(summary(x)+"（登録終了）"):entry("useChoice",x.draft.situation||"シチュ指定なし",(isHistory?date(x.time)+"　":"")+summary(x),"spark",i)).join("")||hint("ガチャを回すと、ここに前の結果が残ります。"))+'</div>',isHistory?"":main("three","もう一度3連","roll"));
   context.list=list;context.isHistory=isHistory;
 }
 Object.assign(actions,{
@@ -218,7 +218,7 @@ async function init(){
   document.querySelector("main").inert=true;
   try{
     const data=await transact();
-    const migrateData=data&&(data.castRevision!==2||data.promptRevision!==promptRevision);
+    const migrateData=data&&(data.castRevision!==castRevision||data.promptRevision!==promptRevision);
     s=validate(data||initial());
     storageReady=true;
     if(updateOpening(s)||migrateData)storeState().catch(e=>message(e.message));
@@ -310,7 +310,9 @@ function charList(){
 }
 function editChar(v){
   const c=s.cast.find(c=>c.id===v)||{tags:[]},prev=context.prev||{work:val("work"),q:val("query"),tab:context.tab,limit:context.limit,y:body.scrollTop};
-  modal(v?"キャラを編集":"キャラを追加",input("charName","名前",c.name)+input("charWork","作品",c.work||prev.work)+input("charSeries","部・シリーズ",c.series)+input("charHeight","身長（cm）",c.heightCm||"","","number")+input("charTags","タグ（カンマ区切り）",c.tags.join("、"))+check("charFav","お気に入り",c.favorite)+check("charRest","お休み（抽選対象から外す）",c.archived),
+  const height=promptHeight(c);
+  const heightInfo=height&&height!==c.heightCm+"cm"?hint("現在の身長は"+esc(height)+"です。数値を変更すると入力した身長を使います。"):"";
+  modal(v?"キャラを編集":"キャラを追加",input("charName","名前",c.name)+input("charWork","作品",c.work||prev.work)+input("charSeries","部・シリーズ",c.series)+input("charHeight","身長（cm）",c.heightCm||"","","number")+heightInfo+input("charTags","タグ（カンマ区切り）",c.tags.join("、"))+check("charFav","お気に入り",c.favorite)+check("charRest","お休み（抽選対象から外す）",c.archived),
    (v?btn("charNotes","カルテ","book","border",v):"")+main("saveChar","保存する","check",v),()=>characters(true,prev));
   context.prev=prev;
   watchEdits("charName","charWork","charSeries","charHeight","charTags","charFav","charRest");
@@ -541,11 +543,12 @@ function libraryList(){
 }
 function read(v){
   const b=s.books.find(x=>x.id===v);
+  const reusable=b.snap.draft.character&&canRestore(s,b.snap);
   modal(b.body?"小説":"保存した条件",'<h3>'+esc(b.name)+'</h3>'+hint(date(b.snap.time)+"　"+workOf(b.snap.character))+
     '<div class="flex">'+btn("save",b.body?"編集":"小説を追加","pen","chip",v)+btn("exportBook","書き出し","file","chip",v)+btn("deleteBook","削除","trash","chip danger",v)+'</div>'+
     (b.memo?'<div class="box">'+esc(b.memo)+'</div>':"")+(b.body?'<article class="reader">'+esc(b.body)+'</article>':"")+
-    '<div class="box">'+esc(b.snap.draft.situation)+hint(summary(b.snap))+'</div><details><summary>保存時のプロンプト</summary>'+area("saved","",b.prompt,10)+'</details>',
-    (b.snap.draft.character&&(findChar(s,b.snap.draft)||b.snap.character?.id)?btn("useBook","条件を使う","roll","border",v):"")+
+    '<div class="box">'+esc(b.snap.draft.situation)+hint(summary(b.snap))+(reusable?"":hint("キャラの登録がないため、この条件は再利用できません。"))+'</div><details><summary>保存時のプロンプト</summary>'+area("saved","",b.prompt,10)+'</details>',
+    (reusable?btn("useBook","条件を使う","roll","border",v):"")+
     (b.prompt.trim()?main("copyBook","プロンプトをコピー","copy",v):""),shelf);
   $("#saved").readOnly=true;
   $("#saved").closest("details").hidden=!b.prompt.trim();

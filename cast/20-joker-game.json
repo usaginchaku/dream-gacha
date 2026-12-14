@@ -1,0 +1,16 @@
+{
+  "work": "ジョーカー・ゲーム",
+  "characters": [
+    {"id": "char-mtpmpysu-u9jwgp", "name": "結城中佐（魔術師／ミスタ・ネモ／アンクル・ニック）", "series": "TVアニメ／原作シリーズ", "draw": 1, "tags": ["策士", "指導者", "主人公", "知的", "年上系", "冷静"], "heightText": "180cm", "heightStatus": "公称", "heightSource": "https://dic.pixiv.net/a/結城中佐"},
+    {"id": "char-mtpmpysu-yta3h2", "name": "佐久間中尉", "series": "TVアニメ 第1・2話「ジョーカー・ゲーム」／原作『ジョーカー・ゲーム』", "draw": 1, "tags": ["主人公", "情熱的", "誠実", "戦闘系", "不器用"], "heightText": "176cm", "heightStatus": "公称", "heightSource": "https://dic.pixiv.net/a/佐久間中尉"},
+    {"id": "char-mtpmpysu-9ubnb5", "name": "三好（真木克彦／マキ）", "series": "TVアニメ／原作「柩」「ワルキューレ」ほか", "draw": 1, "tags": ["キザ", "策士", "自信家", "戦闘系", "挑発的"], "heightText": "168cm", "heightStatus": "公称", "heightSource": "https://dic.pixiv.net/a/三好(ジョーカー・ゲーム)"},
+    {"id": "char-mtpmpysu-9xrlpw", "name": "神永（伊沢和男）", "series": "TVアニメ 第5話「ロビンソン」／原作「ロビンソン」", "draw": 1, "tags": ["自信家", "女好き", "戦闘系", "負けず嫌い", "明るい"], "heightText": "173cm", "heightStatus": "公称", "heightSource": "https://dic.pixiv.net/a/神永(ジョーカー・ゲーム)"},
+    {"id": "char-mtpmpysu-20s74x", "name": "小田切（飛崎弘行）", "series": "TVアニメ 第12話「XX ダブル・クロス」／原作「XX」", "draw": 1, "tags": ["寡黙", "誠実", "戦闘系", "不器用", "冷静"], "heightText": "172cm", "heightStatus": "公称", "heightSource": "https://dic.pixiv.net/a/小田切(ジョーカー・ゲーム)"},
+    {"id": "char-mtpmpysu-uhu2e6", "name": "甘利（内海脩）", "series": "TVアニメ 第7話「暗号名ケルベロス」／原作「暗号名ケルベロス」", "draw": 1, "tags": ["マイペース", "女好き", "戦闘系", "年上系", "包容力", "明るい"], "heightText": "175cm", "heightStatus": "公称", "heightSource": "https://dic.pixiv.net/a/甘利(ジョーカー・ゲーム)"},
+    {"id": "char-mtpmpysu-1mxvsi", "name": "波多野（島野亮祐）", "series": "TVアニメ 第3話「誤算」／原作「誤算」", "draw": 1, "tags": ["自信家", "戦闘系", "負けず嫌い", "明るい"], "heightText": "162cm", "heightStatus": "公称", "heightSource": "https://dic.pixiv.net/a/波多野(ジョーカー・ゲーム)"},
+    {"id": "char-mtpmpysu-iaycms", "name": "実井（森島邦雄）", "series": "TVアニメ 第8・9話「ダブル・ジョーカー」／原作「ダブル・ジョーカー」", "draw": 1, "tags": ["危険", "策士", "戦闘系", "優しい", "冷静"], "heightText": "165cm", "heightStatus": "公称", "heightSource": "https://dic.pixiv.net/a/実井(ジョーカー・ゲーム)"},
+    {"id": "char-mtpmpysu-9nc168", "name": "福本（塩塚朔／草薙行仁）", "series": "TVアニメ 第4話「魔都」／原作「魔都」", "draw": 1, "tags": ["マイペース", "寡黙", "策士", "職人系", "戦闘系"], "heightText": "178cm", "heightStatus": "公称", "heightSource": "https://dic.pixiv.net/a/福本(ジョーカー・ゲーム)"},
+    {"id": "char-mtpmpysu-mfzdrx", "name": "田崎（瀬戸礼二）", "series": "TVアニメ 第6話「アジア・エクスプレス」／原作「アジア・エクスプレス」", "draw": 1, "tags": ["戦闘系", "知的", "優しい", "冷静"], "heightText": "173cm", "heightStatus": "公称", "heightSource": "https://dic.pixiv.net/a/田崎(ジョーカー・ゲーム)"},
+    {"id": "char-mtpmpysu-simt1j", "name": "蒲生次郎", "series": "TVアニメ：風機関／原作「幽霊」：D機関", "draw": 1, "tags": ["ライバル", "危険", "誠実", "戦闘系", "冷静"], "heightStatus": "不明", "heightSource": "TVアニメ『ジョーカー・ゲーム』公式サイト CHARACTER (https://jokergame.jp/character/)／GOODS (https://jokergame.jp/goods/others.html)。公式の等身大スタンディは「各キャラクターの身長に準じます」とされるが、数値の公称身長は確認できず"}
+  ]
+}
