@@ -78,40 +78,26 @@ function bondConflict(p){
   if(/告白|返事|保留/.test(state)&&(read||aware||love))return true;
   return false;
 }
-// Only add short, compatible details. Never invent a second axis for custom prose.
+// Keep manual choices available even when one label makes the other redundant.
+function redundantBond(p){
+  return p.role==="友達の友達"&&!!p.dating;
+}
 function bondOptions(s,list){
   const pins=pinnedBond(s.draft);
-  if(!Object.keys(pins).length)return list;
+  const locked=Object.keys(pins);
+  if(!locked.length)return list;
   const options=[];
   for(const x of list){
     const p=bondParts(x);
-    if(!p||Object.keys(pins).some(k=>p[k]&&pins[k]!==p[k]))continue;
+    if(!p||locked.some(k=>p[k]&&pins[k]!==p[k]))continue;
     const merged={...p,...pins};
+    // Refill at most one unlocked slot, even for compound stock phrases.
+    if(Object.keys(merged).length>locked.length+1)continue;
+    if(redundantBond(merged)&&!redundantBond(pins))continue;
     if(!bondConflict(merged))options.push(bondText(merged));
   }
-  // A complete set of pins may already fill every compatible slot.
   if(!options.length&&!bondConflict(pins))options.push(bondText(pins));
   return unique(options);
-}
-function enrichBond(s,d,fixed,out){
-  const p=bondParts(d.relationship);
-  if(!p||Object.keys(p).length!==1||Math.random()>.83)return;
-  const pool=candidates(s,"relationship",defaultFilter());
-  const limit=Math.random()<.28?3:2;
-  while(Object.keys(p).length<limit){
-    const additions=pool.filter(x=>{
-      const k=bondIndex.get(x);
-      if(!k||p[k]||x.length+d.relationship.length>27)return false;
-      const next={...p,[k]:x};
-      if(bondConflict(next))return false;
-      const text=bondText(next);
-      return text!==s.draft.relationship&&!out.some(a=>a.relationship===text)&&!clashes({...fixed,relationship:text});
-    });
-    if(!additions.length)break;
-    const x=weighted(additions,x=>s.prefs.relationship?.[x]==="fav"?3:1);
-    p[bondIndex.get(x)]=x;
-    d.relationship=bondText(p);
-  }
 }
 function bondTimeline(text){
   const p=bondParts(text);
@@ -144,6 +130,10 @@ function bondPool(s){
   return new Set(pool.flatMap(x=>Object.values(bondParts(x)||{})));
 }
 function bondChoices(s,p,k,allowed=bondPool(s)){
-  return bondGroups[k].filter(x=>allowed.has(x)&&x!==p[k]&&s.prefs.relationship?.[x]!=="rest"&&
-    !bondConflict({...p,[k]:x})&&!clashes({...s.draft,relationship:bondText({...p,[k]:x})}));
+  return bondGroups[k].filter(x=>{
+    if(!allowed.has(x)||x===p[k]||s.prefs.relationship?.[x]==="rest")return false;
+    const next={...p,[k]:x};
+    if((k==="role"||k==="dating")&&redundantBond(next))return false;
+    return !bondConflict(next)&&!clashes({...s.draft,relationship:bondText(next)});
+  });
 }

@@ -621,3 +621,30 @@ test("旧候補だけを差し替え、お休み・自由文・本棚・関係�
   assert.equal(draw(s,"relationship")[0].relationship,"自由文の二人");
   assert.equal(draw(validate(locked))[0].relationship,bonds.oldMeeting);
 });
+test("通常・3連・個別は候補をそのまま1件だけ使い、プロンプトにも属性を足さない",()=>{
+  const s=initial();
+  const list=["友達の友達","立場は違うが互いの能力を認めている二人","新婚"];
+  s.pools.relationship=list;
+  for(const d of [draw(s)[0],...draw(s,null,3),draw(s,"relationship")[0]]){
+    assert.ok(list.includes(d.relationship));
+    assert.equal(compose({...s,draft:d}).split("【関係性】\n")[1].split("\n")[0],d.relationship);
+  }
+  s.pools.relationship=["喧嘩中の恋人"];
+  assert.equal(draw(s,"relationship")[0].relationship,"喧嘩中の恋人");
+});
+test("部分固定の自動抽選は追加1軸まで。友達の友達と新婚は手動でのみ併用",()=>{
+  const s=initial();
+  for(const [k,x,other] of [["role","友達の友達","新婚"],["dating","新婚","友達の友達"]]){
+    s.draft.relationship=x;s.draft.bondPins=[k];
+    const p=bonds.bondParts(x);
+    assert.ok(!bonds.bondChoices(s,p,k==="role"?"dating":"role").includes(other));
+    s.pools.relationship=[other,"同僚 ＋ 軽口を言い合える","秘密を共有している二人"];
+    for(const d of draw(s,null,3)){
+      assert.equal(bonds.bondParts(d.relationship)[k],x);
+      assert.ok(!d.relationship.includes(other));
+      assert.ok(Object.keys(bonds.bondParts(d.relationship)).length<=2);
+    }
+  }
+  s.draft.relationship="友達の友達。新婚";s.locks.relationship=true;
+  assert.equal(draw(s)[0].relationship,s.draft.relationship);
+});

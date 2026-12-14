@@ -12,6 +12,7 @@ for(let i=0;i<1000;i++){
   assert.equal(group.length,3);
   for(const d of group){
     counts.draws++;
+    assert.ok(s.pools.relationship.includes(d.relationship),d.relationship);
     const parts=bondParts(d.relationship);assert.ok(parts&&!bondConflict(parts),d.relationship);
     if(Object.hasOwn(openIdeas,d.extra))counts.free++;
     if(clashes(d))counts.clashes++;

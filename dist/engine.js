@@ -72,8 +72,8 @@ function draw(s,only=null,count=1){
         list=list.filter(character=>available.situation.some(x=>fits(x,s.world,cast.get(character))));
       }
       if(k==="situation")list=list.filter(x=>fits(x,s.world,cast.get(d.character)));
-      const fixed={...d};
       if(k!=="character"){
+        const fixed={...d};
         for(const later of changing.slice(index+1))fixed[later]="";
         const consistent=list.filter(x=>!clashes({...fixed,[k]:x}));
         if(consistent.length)list=consistent;
@@ -81,7 +81,6 @@ function draw(s,only=null,count=1){
       if(!list.length)throw Error("世界観に合う候補がありません");
       pools[k]=list;
       d[k]=choose(s,k,list,d,out,cast);
-      if(k==="relationship")enrichBond(s,d,fixed,out);
     }
     // Small pools can repeat a full combination even when each field varies.
     const repeated=()=>out.some(p=>changing.every(k=>p[k]===d[k]));
