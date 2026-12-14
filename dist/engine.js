@@ -10,7 +10,7 @@ const castRevision=3;
 const promptRevision="0.2.3";
 const openingDraft={character:"pack-9c9b4c3a7445ca",relationship:"両片想い",situation:"夕立に降られ、軒先で肩を寄せて雨宿りする",mood:"じれったい",extra:"手や指先の接触を印象的に描く",free:"",sub:""};
 const initial=()=>({
-  openingRevision:2,bondRevision:1,
+  openingRevision:2,bondRevision:1,wordingRevision:1,
   promptRevision,
   castRevision,cast:copy(CAST),pools:stockPools(),world:"canon",stage:"",stages:copy(SEED.stages),
   hero:"ネームレスの夢主。性別・外見を一律に決めず、状況に自然な言動を描く。",
@@ -45,7 +45,7 @@ function incompatible(rel,x){
   if(rel.includes("手紙を交わして")&&/オンラインで|再会|顔を合わせる|いつもの帰り道/.test(x))return true;
   if(/恋心はない/.test(rel)&&/恋人と|恋人になって|告白しよう/.test(x))return true;
   return (starts.test(rel)&&/再会|恋人と|付き合って|仲直り|以前|いつもの|久しぶり|恋人になって/.test(x))||
-    (/恋人未満|片想い|恋心を自覚|付き合う直前|元恋人|返事待ち|復縁する直前/.test(rel)&&/恋人と会い|恋人と久しぶり|恋人になって/.test(x))||
+    (/恋人未満|片想い|恋心を自覚|付き合う直前|元恋人|返事待ち|返事を待って|復縁する直前/.test(rel)&&/恋人と会い|恋人と久しぶり|恋人になって/.test(x))||
     (/恋人同士|の恋人|婚約者|新婚|同僚|相棒|腐れ縁|両想い|幼なじみ|何年も|付き合って|同棲|親友|元恋人|戦友/.test(rel)&&/初対面|初めて顔を合わせ|初めて出会|初めて二人で話/.test(x))||
     (/片想い|交際前|付き合う直前|付き合っていない|知り合ったばかり/.test(rel)&&/別れ話|付き合って初めて|恋人としての記念日|恋人同士として/.test(x));
 }
@@ -178,8 +178,31 @@ function compose(s){
   if(!inserted)prompt+="\n\n"+conditions;
   return [prompt,assists[s.model]].filter(Boolean).join("\n\n").trim();
 }
+function reviseDraft(d){
+  for(const k of fields)d[k]=revisedLabel(k,d[k]);
+  // Only split structured, partially pinned relationships. Free prose is opaque.
+  if(d.bondPins?.length&&bondParts(d.relationship))
+    d.relationship=d.relationship.split("。").map(x=>revisedLabel("relationship",x)).join("。");
+  if(twistChanges.has(d.twist))d.twist=twistChanges.get(d.twist);
+}
+function upgradeWording(s){
+  if(s.wordingRevision)return;
+  for(const k of fields){
+    s.pools[k]=unique(s.pools[k].map(x=>revisedLabel(k,x)));
+    const prefs=s.prefs[k];
+    if(!prefs)continue;
+    for(const before of Object.keys(prefs)){
+      const after=revisedLabel(k,before);
+      if(before===after)continue;
+      prefs[after]??=prefs[before];
+      delete prefs[before];
+    }
+  }
+  reviseDraft(s.draft);
+  s.wordingRevision=1;
+}
 function snapshot(s,d=s.draft){
-  return {draft:copy(d),profile:copy(profiles(s,d)),format:copy(recipe(s,d)),world:s.world,stage:s.stage,locks:copy(s.locks),character:copy(findChar(s,d)),time:Date.now()};
+  return {wordingRevision:s.wordingRevision,draft:copy(d),profile:copy(profiles(s,d)),format:copy(recipe(s,d)),world:s.world,stage:s.stage,locks:copy(s.locks),character:copy(findChar(s,d)),time:Date.now()};
 }
 // Published snapshots are immutable. Resolve a merged ID only when reusing it.
 const removedIds=new Set(CAST_V3.removed);
@@ -195,6 +218,7 @@ function restore(s,snap){
   if(!findChar(s,d))s.cast.push({tags:[],...copy(snap.character)});
   delete d.preset;
   delete d.recipe;
+  if(!snap.wordingRevision)reviseDraft(d);
   checkTwist(d);
   s.draft=d;s.stage=snap.stage||"";s.locks=copy(snap.locks);
   s.world=stageOf(s)?.worldMode||snap.world;
@@ -239,7 +263,7 @@ function refreshCast(s){
 function migrate(old){
   const s=initial();
   if(!Array.isArray(old.characters)||!old.characters.length)throw Error("キャラ一覧のないバックアップです");
-  s.castRevision=1;delete s.promptRevision;
+  s.castRevision=1;delete s.promptRevision;delete s.wordingRevision;
   s.cast=old.characters.map(c=>({tags:[],...c}));
   for(const k of fields)if(Array.isArray(old.pools?.[k]))s.pools[k]=old.pools[k];
   s.hero=old.protagonistProfile??SEED.hero;s.byWork=old.workProtagonistProfiles||copy(SEED.byWork);
@@ -313,6 +337,7 @@ function validate(s){
     for(const f of [x.format,x.draft.recipe])if(f!=null&&(!validFormat(f)||!["style","direction","exclude"].every(k=>str(f[k]??""))))fail();
   }
   upgradeBonds(s);
+  upgradeWording(s);
   checkTwist(s.draft);
   if(s.promptRevision!==promptRevision){
     if(s.base.trim()===SEED.base.trim()){

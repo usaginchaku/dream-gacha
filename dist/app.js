@@ -219,7 +219,7 @@ async function init(){
   document.querySelector("main").inert=true;
   try{
     const data=await transact();
-    const migrateData=data&&(!data.bondRevision||data.castRevision!==castRevision||data.promptRevision!==promptRevision);
+    const migrateData=data&&(!data.bondRevision||!data.wordingRevision||data.castRevision!==castRevision||data.promptRevision!==promptRevision);
     s=validate(data||initial());
     storageReady=true;
     if(updateOpening(s)||migrateData)storeState().catch(e=>message(e.message));

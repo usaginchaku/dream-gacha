@@ -648,3 +648,59 @@ test("部分固定の自動抽選は追加1軸まで。友達の友達と新婚�
   s.draft.relationship="友達の友達。新婚";s.locks.relationship=true;
   assert.equal(draw(s)[0].relationship,s.draft.relationship);
 });
+
+const wording=new Function(source+'\nreturn {wordingChanges,twistChanges,category,motifs,lives,turns,frames}')();
+test("標準候補の呼称・動作主・絞り込みとコピー内容",()=>{
+  const s=initial();
+  for(const [k,list] of Object.entries(s.pools)){
+    assert.equal(new Set(list).size,list.length);
+    assert.doesNotMatch(list.join("\n"),/主人公|\(\?:/);
+    for(const [old,next] of Object.entries(wording.wordingChanges[k])){
+      assert.ok(list.includes(next)&&!list.includes(old),next);
+      assert.equal(wording.category(k,old),wording.category(k,next),next);
+    }
+  }
+  for(const [k,x] of [
+    ["situation","仕事で失敗した夢主を、キャラがさりげなくフォローする"],
+    ["situation","暑さで倒れかけた夢主をキャラが介抱する"],
+    ["situation","酔った夢主をキャラが家まで送る"],
+    ["extra","キャラが夢主を膝の上に乗せて抱きしめる"]
+  ]){
+    assert.ok(s.pools[k].includes(x));
+    s.draft[k]=x;
+    assert.ok(compose(s).includes("\n"+x+"\n"));
+  }
+  const twists=[...wording.motifs.flatMap(x=>x[1]),...wording.lives,...wording.turns,...wording.frames];
+  assert.equal(new Set(twists).size,twists.length);
+  for(const [old,next] of wording.twistChanges)assert.ok(twists.includes(next)&&!twists.includes(old));
+});
+test("旧版の文言だけ更新し、好み・固定・自由文・保存済みの原文を保持",()=>{
+  const s=initial();delete s.wordingRevision;
+  const old="仕事で失敗した主人公をさりげなくフォローされる";
+  const next="仕事で失敗した夢主を、キャラがさりげなくフォローする";
+  const own=old+"（自作）",rest="暑さで倒れかけた主人公を介抱される";
+  s.pools.situation=[own,old,next,rest];
+  s.prefs.situation={[old]:"fav",[rest]:"rest"};
+  s.draft.situation=old;s.locks.situation=true;
+  s.draft.relationship="幼なじみ。主人公だけ恋心を自覚済み";s.draft.bondPins=["aware"];
+  s.draft.free=old;s.draft.sub=own;
+  s.draft.twist="二人とも、相手の方がずっと恋愛慣れしているつもりでいる。";
+  s.history.push(snapshot(s));s.books.push({id:"book",name:"保存",body:"",prompt:old,snap:snapshot(s)});
+  const t=validateImport(JSON.parse(JSON.stringify(s)));
+  assert.deepEqual(t.pools.situation,[own,next,"暑さで倒れかけた夢主をキャラが介抱する"]);
+  assert.deepEqual(candidates(t,"situation"),[own,next]);
+  assert.deepEqual(t.prefs.situation,{[next]:"fav","暑さで倒れかけた夢主をキャラが介抱する":"rest"});
+  assert.equal(t.draft.situation,next);assert.ok(t.locks.situation);
+  assert.equal(bonds.bondParts(t.draft.relationship).aware,"夢主だけ恋心を自覚済み");
+  assert.deepEqual(t.draft.bondPins,["aware"]);
+  assert.equal(t.draft.free,old);assert.equal(t.draft.sub,own);
+  assert.match(t.draft.twist,/恋愛に慣れていると思い込んでいる/);
+  assert.equal(t.books[0].prompt,old);
+  for(const snap of [t.history[0],t.books[0].snap]){
+    restore(t,snap);
+    assert.equal(t.draft.situation,next);assert.equal(snap.draft.situation,old);
+  }
+  t.draft.situation=old;t.pools.situation=[old];t.history.push(snapshot(t));
+  validateImport(t);restore(t,t.history.at(-1));
+  assert.equal(t.draft.situation,old);assert.deepEqual(t.pools.situation,[old]);
+});

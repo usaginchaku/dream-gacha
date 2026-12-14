@@ -100,10 +100,15 @@ function timeline(rel,scene){
   return "";
 }
 const newRelations=["初対面","初対面 ＋ 主人公だけ恋心を自覚済み","恋人同士 ＋ 告白された直後","同僚 ＋ 軽口を言い合える","幼なじみ ＋ 疎遠になっていた","敵同士 ＋ 秘密を共有","顔見知り ＋ キャラ側の片想い","上司と部下 ＋ 互いに一目置く","相棒 ＋ 仲直り直後"];
+function revisedLabel(k,x){
+  const changes=wordingChanges[k];
+  return Object.hasOwn(changes,x)?changes[x]:x;
+}
 function stockPools(){
   const p=copy(SEED.pools);
   p.extra=unique([...p.extra,...Object.keys(openIdeas)]);
   p.relationship.push(...newRelations.map(x=>x===oldMeeting?meetingCrush:x),...extraBonds);
+  for(const k of Object.keys(wordingChanges))p[k]=p[k].map(x=>revisedLabel(k,x));
   return p;
 }
 // Reusable levels: pre-industrial, rail, analogue, mobile, networked.
@@ -137,7 +142,7 @@ function theme(k,x){
   return themes.find(re=>re.test(x));
 }
 const noTouch=/触れそうで触れない|触れないで|接触なし|接触禁止/;
-const contact=/キス(?!寸前|を我慢|の直前)|手を繋|手をつな|触れる|触れた|接触を|接触が|抱き(?!しめそう)|密着|撫で|掴|押し倒|手を離|指を絡め|手を添え/;
+const contact=/キス(?!寸前|を我慢|の直前)|手を取る|握り返す|手を繋|手をつな|触れる|触れた|接触を|接触が|抱き(?!しめそう)|密着|撫で|掴|押し倒|手を離|指を絡め|手を添え/;
 function clashes(d){
   return incompatible(d.relationship,d.situation)||
     (starts.test(d.relationship+d.situation)&&!/(手紙を交わして|オンラインで仲良く)/.test(d.relationship+d.situation)&&
