@@ -336,3 +336,17 @@ test("異なる年代の完成プロンプト全体に全章・条件が各1回�
     assert.doesNotMatch(t,/undefined|\{\{|\[object Object\]/);
   }
 });
+test("大学パロの標準文だけ年齢に合わせて調整し、舞台の手編集を保つ",()=>{
+  const s=initial(),t=s.stages.find(x=>x.title.includes("大学・専門学校"));
+  s.stage=t.id;s.world=t.worldMode;
+  assert.doesNotMatch(compose(s),/成人設定を保ち/);
+  s.format.age="全員成人AU";assert.match(compose(s),/成人設定を保ち/);
+  s.format.age="原作年齢";t.body+="\n独自の設定";assert.ok(compose(s).includes(t.body));
+});
+test("目印が重複しても条件は一度だけ。置換記号を含む自由入力も保持",()=>{
+  const s=initial();s.draft.free="$& 記録";
+  s.base+="（ここに今回の条件が入ります）";
+  const t=compose(s);
+  assert.equal(t.split("【キャラ】").length,2);
+  assert.ok(t.includes(s.draft.free));assert.doesNotMatch(t,/ここに今回の条件/);
+});

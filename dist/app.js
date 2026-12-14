@@ -455,7 +455,7 @@ function currentPrompt(){
 function promptView(){
   const base=compose(s),value=currentPrompt();
   modal("プロンプトを確認",'<div class="line spread"><div class="grow">'+select("model","出力先AI",Object.entries(targets),s.model)+'</div><div class="grow">'+check("wrap","コードブロック",s.wrap)+'</div></div>'+
-    '<p class="hint" style="margin:12px 0">'+esc([nameOf(findChar(s)),profileLabel(),recipe(s).age,s.draft.recipe?"復元した文章設定":"",stageOf(s)?.title||SEED.worlds[s.world].label,"カルテ・補足 "+notesFor(s).length+"件"].join("　/　"))+'</p>'+
+    '<p class="hint" style="margin:12px 0">'+esc([nameOf(findChar(s)),profileLabel(),recipe(s).age,s.draft.recipe?"復元した文章設定":"",stageOf(s)?.title||SEED.worlds[s.world].label,"カルテ・補足 "+notesFor(s).length+"件"].filter(Boolean).join("　/　"))+'</p>'+
     (conflict()?'<p class="warning">'+esc(conflict())+'</p>':"")+
     area("result","完成文（直接編集できます）",value,12)+'<div class="flex spread"><small id="length"></small>'+btn("toCondition","今回の条件を見る","down","chip")+btn("rebuild","再生成","roll","chip")+'</div>'+hint("手編集はこの条件の間だけ有効です。残したい文は本棚に保存してください。"),
     btn("save","保存","bookmark")+main("copy","コピー","copy"));

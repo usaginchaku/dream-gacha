@@ -137,6 +137,7 @@ function fitsTurn(d,t){
   if(noTouch.test(d.mood+d.extra)&&contact.test(t))return false;
   if(starts.test(d.relationship+d.situation)&&/普段の二人|いつも相手|交際前|何度もして|昔と同じ|いつもの冗談|ずっと聞けなかった/.test(t))return false;
   if(/交際前に|付き合いたて|人前では絶対/.test(t)&&!together.test(d.relationship)&&!/夫婦|^恋人$/.test(d.relationship))return false;
+  if(/先に雨が上がった|ひとつ傘|雨音に|雨が弱まった/.test(t)&&!/雨|傘|夕立/.test(d.situation+d.extra))return false;
   const group=motifs.find(([,list])=>list.includes(t));
   return !group||fields.some(k=>group[0].test(d[k]));
 }

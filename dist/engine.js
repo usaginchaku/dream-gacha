@@ -120,7 +120,12 @@ function compose(s){
   add("作品",c.work);add("部・シリーズ",c.series);add(recipe(s).age==="原作年齢"?"公称身長":"原作の身長（成長前の値は成人後に固定しない）",height);
   addFormat(recipe(s),add);
   add("世界観",w.label+"　"+w.prompt);
-  if(stage)add("舞台・"+stage.title,stage.body);
+  if(stage){
+    const stockStage=SEED.stages.find(t=>t.id===stage.id);
+    const content=stockStage?.body===stage.body&&recipe(s).age==="原作年齢"
+      ?stage.body.replace("成人設定を保ち、","年齢を変えず、必要なら見学などで参加させ、"):stage.body;
+    add("舞台・"+stage.title,content);
+  }
   for(const k of fields)add(labels[k],d[k]);
   add("関係の推移",timeline(d.relationship,d.situation));
   if(Object.hasOwn(openIdeas,d.extra))add("発想の方向",openIdeas[d.extra]);
