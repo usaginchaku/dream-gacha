@@ -671,8 +671,8 @@ function editPersona(v,duplicate=false){
     area("intro","冒頭",p.intro,3,"名前や出身など、先に伝えたいこと")+
     '<div id="introAction"></div></details>'+
     '<details id="editChanges"><summary id="changeSummary">共通設定の変更・除外</summary>'+
-    hint("項目をタップして変更・除外できます。一部だけ変えるときは先に分けてください。")+
     '<div id="organizeTools"></div><p id="splitNotice" class="warning" role="status"></p>'+
+    '<div id="changeFilter">'+check("showInherited","共通項目をすべて表示",false)+'</div>'+
     '<div class="stack" id="changes"></div></details>'+check("includeWork","作品別設定も使う",p.includeWork)+'</div>'+
     '<div id="bioLabel"></div>'+area("bio","本文",p.body,6,"名前・年齢・性格・経歴など自由に")+
     '<details id="profilePreview"><summary>適用後の夢主設定を見る</summary><p id="previewInfo" class="hint"></p><div id="previewText" class="profileText"></div></details>'+
@@ -684,6 +684,7 @@ function editPersona(v,duplicate=false){
   context.profileKey=key;
   bindOverrides(p.overrides||{});
   $("#profileMode").onchange=switchProfileMode;
+  $("#showInherited").onchange=updatePreview;
   $("#introBox").open=!!p.intro;
   for(const key of ["intro","bio"])$("#"+key).addEventListener("input",updatePreview);
   for(const key of ["includeWork","work","series","auto","char"])$("#"+key).addEventListener("change",updatePreview);
@@ -692,7 +693,8 @@ function editPersona(v,duplicate=false){
   const dirty=context.dirty,initialEdits=JSON.stringify(readOverrides());
   context.dirty=()=>dirty()||!!context.comparison||!!context.plan||JSON.stringify(readOverrides())!==initialEdits;
 }
-function bindOverrides(edits){
+function bindOverrides(edits,showAll=false){
+  $("#showInherited").checked=showAll;
   $("#changes").innerHTML=context.blocks.map((b,i)=>{
     const edit=edits[b.id];
     const split=(method,label)=>btn("splitPersona",label,"","chip",method+":"+i);
@@ -739,33 +741,41 @@ function splitPersona(v){
   if(profileText(plan.blocks)!==profileText(context.blocks)||profileText(plan.blocks,plan.overrides)!==before)throw Error("元の本文を保てないため分割できません");
   context.plan=plan;
   context.blocks=plan.blocks;
-  bindOverrides(plan.overrides);
+  // Keep newly split pieces available for editing. Organizing shows only differences.
+  bindOverrides(plan.overrides,focus!==undefined);
   $("#editChanges").open=true;
   $("#profilePreview").open=true;
   updatePreview();
   if(focus!==undefined)$("#part"+focus).scrollIntoView?.({block:"nearest"});
 }
 function showOverrides(edits){
-  let changed=0,excluded=0,canSplit=false;
+  const showAll=$("#showInherited").checked;
+  let changed=0,excluded=0,canOrganize=false;
   context.blocks.forEach((b,i)=>{
     const edit=edits[b.id],replace=edit?.action==="replace",exclude=edit?.action==="exclude";
-    if(replace){changed++;canSplit||=splitBlockAvailable(b)}
+    if(replace){
+      changed++;
+      canOrganize||=splitBlockAvailable(b)||(!context.plan&&edit.body===b.body);
+    }
     if(exclude)excluded++;
     $("#replacement"+i).hidden=!replace;
-    $("#part"+i).setAttribute("data-state",edit?.action||"inherit");
+    const part=$("#part"+i);
+    part.hidden=!showAll&&!edit;
+    if(part.hidden)part.open=false;
+    part.setAttribute("data-state",edit?.action||"inherit");
     const label=exclude?"除外":replace?"変更":"引き継ぐ";
     $("#status"+i).textContent=(b.title?b.title+" ・ ":"")+label+(context.plan&&edit?" ・ 要確認":"");
     $("#excerpt"+i).textContent=(replace?edit.body:b.body)||"（空欄）";
   });
-  $("#changeSummary").textContent="共通設定　変更 "+changed+"件・除外 "+excluded+"件";
-  $("#organizeTools").innerHTML=changed&&(!context.plan||canSplit)?
+  $("#changeFilter").hidden=!showAll&&changed+excluded===context.blocks.length;
+  $("#changeSummary").textContent="共通設定　"+(changed+excluded?"変更 "+changed+"件・除外 "+excluded+"件":"変更なし");
+  $("#organizeTools").innerHTML=canOrganize?
     '<div class="flex">'+btn("splitPersona","共通との違いを整理","","chip","organize")+'</div>'+
     hint("変更した項目を改行で分け、一致する行を共通に戻します。保存前に確認できます。"):"";
   if(context.plan){
     const added=context.blocks.length-commonBlocks(s).length;
     $("#splitNotice").textContent=(added?"保存時に共通設定も "+context.blocks.length+" 項目に分かれます。":"")+
-      "引き継ぐ "+(context.blocks.length-changed-excluded)+"件。"+
-      (changed+excluded?"個別の内容は残しています。「要確認」を開き、共通に戻す場合は「引き継ぐ」を選んでください。文の一部だけを変える場合は、句点などでさらに分けられます。":"すべて共通と連動します。");
+      (changed+excluded?"「要確認」を開き、共通に戻す項目は「引き継ぐ」を選んでください。":"すべて共通と連動します。");
   }else $("#splitNotice").textContent="";
 }
 function readOverrides(){
