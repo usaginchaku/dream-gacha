@@ -72,6 +72,7 @@ test("全操作の呼び出し・画面遷移・変更の反映",async()=>{
   await a("editPersona");await assert.rejects(a("savePersona"),/名前と設定/);
   await a("copyCommon");assert.equal(el("bio").value,s.hero);
   await a("compareCommon");assert.equal(el("profileMode").value,"inherit");
+  set("action0","replace");await a("splitPersona","organize");assert.equal(el("action0").value,"");
   set("bio","別名");assert.match(el("introAction").innerHTML,/本文をすべて冒頭へ/);
   await a("moveIntro");assert.equal(el("bio").value,"");set("profileMode","standalone");
   assert.equal(el("bio").value,"別名\n"+s.hero);
@@ -232,6 +233,7 @@ test("共通項目を分割・並べ替え、差分と作品別のプレビュ�
   assert.equal(field("common").value,"花が好き\n21歳");
   assert.equal(field("personal").value,"作品別");
   await act("profileSave");s.heroBlocks[0].body="新しい共通";
+  await act("personas");assert.match(field("body").innerHTML,/今回の夢主設定を固定中/);
   assert.match(f.compose(),/花が好き/);await act("profileReset");assert.match(f.compose(),/新しい共通/);
   await act("editPersona",id);await act("clonePersona",id);await act("savePersona");
   assert.deepEqual(s.personas[0].overrides,s.personas[1].overrides);
@@ -331,4 +333,91 @@ test("冒頭の保存失敗時には入力を残し、保存形式も移行し�
   f.failSave();await assert.rejects(act("savePersona"),/保存失敗/);
   assert.equal(field("intro").value,"仮の出身地");assert.equal(field("bio").value,"趣味");
   assert.equal(s.profileRevision,2);assert.equal(s.personas.length,0);
+});
+
+function linkedProfile(id,change){
+  return {id,name:id,mode:"inherit",auto:false,work:"",series:"",char:"",world:"",stage:"",
+    includeWork:false,body:"",overrides:change?{common:change}:{}};
+}
+test("既存の全文変更を整理。古い趣味は本人が共通に戻し、肌だけを固定。別の夢主と本棚は不変",async()=>{
+  const f=fixture(),{act,set,field,compose}=f,s=f.state();
+  const replace=body=>({action:"replace",body});
+  s.hero="27歳\n色白\n読書と旅\n穏やか";
+  s.profileRevision=3;
+  s.personas=[{...linkedProfile("海",replace("27歳\n日焼け\n読書\n穏やか")),intro:"港町",body:"帽子"},
+    linkedProfile("山",replace("21歳\n色白\n読書と旅\n穏やか")),linkedProfile("空",{action:"exclude"}),linkedProfile("森")];
+  s.defaultPersona="海";
+  await act("save");await act("saveBook");
+  const old=compose(),original=structuredClone(s);
+  await act("standard");assert.match(field("lineHint0").textContent,/海、山、空/);
+  await act("editPersona","海");assert.match(field("organizeTools").innerHTML,/共通との違いを整理/);
+  await act("splitPersona","organize");
+  assert.deepEqual(s,original);
+  assert.equal(field("previewText").textContent,"港町\n27歳\n日焼け\n読書\n穏やか\n帽子");
+  assert.match(field("status0").textContent,/引き継ぐ/);assert.match(field("status1").textContent,/変更.*要確認/);
+  assert.equal(field("excerpt1").textContent,"日焼け");
+  assert.equal(field("action2").value,"replace");set("action2","");
+  assert.match(field("changeSummary").textContent,/変更 1件・除外 0件/);
+  await act("savePersona","海");
+  assert.equal(s.heroBlocks.length,4);assert.equal(Object.keys(s.personas[0].overrides).length,1);
+  assert.equal(Object.keys(s.personas[1].overrides).length,4);
+  assert.ok(compose().includes("港町\n27歳\n日焼け\n読書と旅\n穏やか\n帽子"));
+  await act("standard");set("common","28歳");set("common1","そばかす");set("common2","映画");await act("profileSave");
+  assert.ok(compose().includes("港町\n28歳\n日焼け\n映画\n穏やか\n帽子"));
+  assert.equal(s.books[0].prompt,old);
+  await act("profile");set("once","山");assert.equal(field("common").value,"21歳\n色白\n読書と旅\n穏やか");
+  set("once","空");assert.equal(field("common").value,"");
+  set("once","森");assert.equal(field("common").value,"28歳\nそばかす\n映画\n穏やか");
+});
+test("改行・句点・手動の分割後も改行が増えず、v4 再読込と共通の更新ができる",async()=>{
+  const f=fixture(),{act,set,field,compose}=f,s=f.state();
+  s.hero="27歳。歌が好き。\n青い帽子";const before=compose();
+  await act("standard");assert.match(field("lineHint0").textContent,/2 項目/);
+  await act("editPersona");set("nickname","別世界");set("profileMode","inherit");
+  await act("splitPersona","lines:0");await act("splitPersona","sentences:0");
+  set("cut2","書き換え");await assert.rejects(act("splitPersona","manual:2"),/改行/);
+  set("cut2","青い\n帽子");await act("splitPersona","manual:2");
+  assert.equal(field("previewText").textContent,s.hero);
+  set("action0","exclude");set("action2","replace");set("changed2","白い");set("intro","名前");
+  assert.match(field("status0").textContent,/除外/);
+  assert.equal(field("previewText").textContent,"名前\n歌が好き。\n白い帽子");
+  set("profileMode","standalone");set("profileMode","inherit");
+  assert.equal(field("previewText").textContent,"名前\n歌が好き。\n白い帽子");
+  await act("savePersona");assert.equal(compose(),before);
+  await act("useDefault",s.personas[0].id);await act("export");const json=f.files.at(-1).data;
+  assert.equal(JSON.parse(json).version,4);
+  await act("backup");const file=field("file");file.files=[{text:async()=>json}];
+  await file.onchange({target:file});await act("import");
+  await act("standard");set("common3","シャツ");await act("profileSave");
+  assert.ok(compose().includes("名前\n歌が好き。\n白いシャツ"));
+});
+test("整理の確認をキャンセル・保存失敗・独立保存しても共通や他の個別差分を変更しない",async()=>{
+  for(const mode of ["cancel","fail","standalone"]){
+    const f=fixture(()=>mode!=="cancel"),{act,set,field}=f,s=f.state();
+    s.hero="年齢\n趣味";s.personas=[linkedProfile("甲",{action:"replace",body:"別の年齢\n趣味"}),linkedProfile("乙",{action:"exclude"})];
+    const old=structuredClone(s);
+    await act("editPersona","甲");await act("splitPersona","organize");
+    if(mode==="standalone"){
+      set("profileMode","standalone");await act("savePersona","甲");
+      assert.equal(s.personas[0].body,"別の年齢\n趣味");assert.equal(s.hero,old.hero);
+      assert.equal(s.heroBlocks,undefined);assert.deepEqual(s.personas[1],old.personas[1]);continue;
+    }
+    if(mode==="fail"){f.failSave();await assert.rejects(act("savePersona","甲"),/保存失敗/)}
+    else await act("savePersona","甲");
+    assert.deepEqual(s,old);assert.equal(field("changed0").value,"別の年齢");
+    assert.equal(field("action1").value,"");assert.ok(f.context().dirty());
+  }
+});
+test("独立コピーに連続した相違があり別プロフィールが元の項目を参照していても、確認後に一致行を復元",async()=>{
+  const f=fixture(),{act,set,field}=f,s=f.state();
+  s.hero="名前\n年齢\n趣味\n性格";
+  const body="別名\n別の年齢\n趣味\n別の性格";
+  s.personas=[linkedProfile("他",{action:"exclude"})];
+  await act("editPersona");set("nickname","コピー");set("bio",body);
+  await act("compareCommon");
+  assert.equal(field("previewText").textContent,body);
+  assert.equal(field("action2").value,"");assert.match(field("status3").textContent,/要確認/);
+  set("action3","");await act("savePersona");
+  await act("profile");set("once",s.personas[1].id);assert.equal(field("common").value,"別名\n別の年齢\n趣味\n性格");
+  set("once","他");assert.equal(field("common").value,"");
 });

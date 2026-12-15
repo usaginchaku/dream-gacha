@@ -1021,3 +1021,30 @@ test("旧表記の部分固定・★・お休みを引き継ぎ、自由文と�
   assert.deepEqual(t.history,original.history);assert.deepEqual(t.books,original.books);
   t.draft.relationship=old;validate(t);assert.equal(t.draft.relationship,old);
 });
+
+const {planProfileSplit}=new Function(source+"\nreturn {planProfileSplit}")();
+test("共通との比較で重複や逆順は推測せず、挿入・削除・空行を含む全文を保つ",()=>{
+  for(const [base,local,linked] of [
+    ["A\nB\nC","A\nX\nC",[0,2]],["A\nB\nC","A\nC",[0,2]],
+    ["A\nB\nC","A\n新規\nB\nC",[1,2]],["A\nB\nC","前\nA\nB\nC",[1,2]],
+    ["A\nB\nC","A\nB\nC\n後",[0,1]],["A\nB\nC","C\nB\nA",[]],
+    ["A\nB\nB\nC","A\nB\nC",[0,3]],["A\nB\nC","A\nB\nB\nC",[0,2]],
+    ["\nA\n\nB\nC\n","\nA\n\nB\nX\n",[0,1]],["A\nB\nC","A\nB\nC",[0,1,2]]
+  ]){
+    const plan={blocks:[{id:"old",title:"外見",body:base}],overrides:{old:{action:"replace",body:local}},personas:[]};
+    const next=planProfileSplit(plan,0,"lines","");
+    assert.equal(profileText(next.blocks),base);
+    assert.equal(profileText(next.blocks,next.overrides),local);
+    assert.deepEqual(next.blocks.flatMap((b,i)=>next.overrides[b.id]?[]:[i]),linked);
+    assert.equal(next.blocks[0].id,"old");assert.equal(next.blocks[0].title,"外見");
+  }
+});
+test("改行しない分割は新版のみ。壊れた区切り・未知のバージョンは拒否",()=>{
+  const s=inheritance(),schema="yume-gacha.starlit";
+  s.heroBlocks[1].inline=true;
+  assert.throws(()=>readBackup({schema,version:2,data:s}));
+  s.profileRevision=4;s.heroBlocks[1].inline="true";
+  assert.throws(()=>readBackup({schema,version:4,data:s}));
+  s.heroBlocks[1].inline=true;s.profileRevision=5;
+  assert.throws(()=>readBackup({schema,version:5,data:s}));
+});
