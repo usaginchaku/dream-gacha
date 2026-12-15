@@ -192,9 +192,9 @@ test('画面に収まらないシリーズ名・条件もプロンプトには�
   const text=compose(s);
   for (const value of [c.series,s.draft.situation,s.draft.extra]) assert.ok(text.includes(value));
 });
-test('Ver.0.2.4 の第8章のみ差し替え、成人AUは明示時のみ',()=>{
+test('Ver.0.2.5 の第8章のみ差し替え、成人AUは明示時のみ',()=>{
   const s=initial();
-  assert.ok(s.base.startsWith('# 夢小説生成プロンプト Ver.0.2.4'));
+  assert.ok(s.base.startsWith('# 夢小説生成プロンプト Ver.0.2.5'));
   const [before,after]=s.base.split(/\{\{ここに.*?\}\}/);
   assert.ok(before.endsWith('## 8. 今回の条件\n\n'));
   assert.ok(after.startsWith('\n\n## 9.'));
@@ -204,6 +204,28 @@ test('Ver.0.2.4 の第8章のみ差し替え、成人AUは明示時のみ',()=>{
   assert.match(text,/コードブロックは使わない/);
   s.draft.free='全員成人のAU、花京院は32歳';
   assert.ok(compose(s).includes(s.draft.free));
+});
+test("人物の判断と場面のつながりの指示は関係性や出力先を限定しない",()=>{
+  const s=initial();
+  const old=new Function(source+";return standardBase024")();
+  const limits=text=>text.slice(text.indexOf("## 2."),text.indexOf("## 3."));
+  assert.equal(limits(s.base),limits(old));
+  for(const phrase of ["好意の強さと","本来の思いやり","指定された行動ややり取り","第三者が関わる場合",
+    "夢主の人柄にそぐわない","気遣いや自制を描く場合","途中だった行動","口癖や固有名詞を外しても"]){
+    assert.equal(s.base.split(phrase).length,2,phrase);
+  }
+  assert.doesNotMatch(s.base,/恋愛的な緊張を作ってください|恋愛の山場/);
+  for(const model of ["generic","gemini","claude","muse","chatgpt"]){
+    s.model=model;
+    for(const rel of ["恋愛には発展しない友情","恋人同士"]){
+      s.draft.relationship=rel;
+      s.draft.situation="駅で落とし物を届ける";
+      const output=compose(s);
+      assert.ok(output.includes("【関係性】\n"+rel+"\n\n【シチュエーション】\n"+s.draft.situation));
+      if(rel==="恋愛には発展しない友情")assert.match(output,/結末まで友人として扱う/);
+      assert.ok(output.startsWith(s.base.split("## 8.")[0]));
+    }
+  }
 });
 test("人物資料の選択と明示指定の優先を全出力先で共有する",()=>{
   const s=initial();
@@ -222,6 +244,37 @@ test("人物資料の選択と明示指定の優先を全出力先で共有す�
   s.draft.personal={common:"",work:""};
   assert.doesNotMatch(compose(s),/【[^】]*人物資料】|【作品別の夢主設定/);
 });
+test("0.2.4の更新前後で第8章と本棚を保ち、過去の固定文から元の全文に戻せる",()=>{
+  const [older,old]=new Function(source+";return [standardBase023,standardBase024]")();
+  assert.equal(require("node:crypto").createHash("sha256").update(old).digest("hex"),
+    "581aa177d06a2f63e365a4cb569546a71fb2c375ce504924c97e7c4ff6781560");
+  const s=initial();
+  s.base=old;s.promptRevision="0.2.4";s.templates=[{time:1,base:older}];
+  s.draft.personal={common:"夢主の情報",work:"舞台別の情報"};
+  s.presets=[{id:"p",name:"作品別",auto:true,work:findChar(s).work,direction:"短い夏の一日"}];
+  const before=compose(s);
+  assert.match(before,/【夢主設定・人物資料】\n夢主の情報/);
+  assert.match(before,/【執筆の補足】\n短い夏の一日/);
+  s.books.push({id:"book",name:"既刊",body:"本文",snap:snapshot(s),prompt:before});
+  const chapter=t=>t.split("## 8. 今回の条件")[1].split("## 9.")[0];
+  for(const load of [validate,validateImport]){
+    const next=load(structuredClone(s));
+    assert.equal(next.base,initial().base);
+    assert.equal(next.promptRevision,"0.2.5");
+    assert.deepEqual(next.books,s.books);
+    assert.equal(chapter(compose(next)),chapter(before));
+    assert.deepEqual(validate(next).templates.map(t=>t.base),[old,older]);
+    next.base=next.templates[0].base;
+    assert.equal(compose(validate(next)),before);
+  }
+  for(const base of [old+"\n追記",older,SEED.base]){
+    const manual=validateImport({...structuredClone(s),base});
+    assert.equal(manual.base,base);
+    assert.deepEqual(manual.templates,s.templates);
+  }
+  delete s.promptRevision;
+  assert.equal(validateImport(s).base,initial().base);
+});
 test("0.2.3の標準だけを一度更新し、保存作品、手編集、旧版への切替を保つ",()=>{
   const old=new Function(source+";return standardBase023")();
   assert.ok(old.startsWith("# 夢小説生成プロンプト Ver.0.2.3"));
@@ -230,7 +283,7 @@ test("0.2.3の標準だけを一度更新し、保存作品、手編集、旧版
   s.books.push({id:"book",name:"旧作",body:"保存済み本文",snap:snapshot(s),prompt:compose(s)});
   const next=validateImport(structuredClone(s));
   assert.equal(next.base,initial().base);
-  assert.equal(next.promptRevision,"0.2.4");
+  assert.equal(next.promptRevision,"0.2.5");
   assert.deepEqual(next.books,s.books);
   assert.deepEqual(validate(next).templates.map(t=>t.base),[old]);
   for(const base of [old+"\n追記",SEED.base]){

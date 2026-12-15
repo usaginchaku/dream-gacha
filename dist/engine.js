@@ -416,7 +416,8 @@ function compose(s){
   add("関係の推移",timeline(d.relationship,d.situation));
   if(Object.hasOwn(openIdeas,d.extra))add("発想の方向",openIdeas[d.extra]);
   add("物語に織り込むひとひねり",d.twist);add("補助シチュ",d.sub);
-  const profileLabel=s.base.trim()===standardBase.trim()?"夢主設定・人物資料":"夢主設定";
+  const template=s.base.trim();
+  const profileLabel=template===standardBase.trim()||template===standardBase024.trim()?"夢主設定・人物資料":"夢主設定";
   add(profileLabel,p.common);
   add("作品別の"+profileLabel+"・"+c.work,p.work);
   for(const n of notesFor(s))add((n.char?"キャラカルテ":"補足設定")+"・"+n.title,n.body);
@@ -630,9 +631,11 @@ function validate(s){
   upgradeEncounters(s);
   checkTwist(s.draft);
   if(s.promptRevision!==promptRevision){
-    // A 0.2.3 installation may have deliberately switched back to 0.2.2.
+    // A different shipped text on a versioned install can be an intentional rollback.
+    // Legacy backups have no revision, so match those by text alone.
+    const previous=[["0.2.2",SEED.base],["0.2.3",standardBase023],["0.2.4",standardBase024]];
     const base=s.base.trim();
-    if(base===standardBase023.trim()||(base===SEED.base.trim()&&s.promptRevision!=="0.2.3")){
+    if(previous.some(([rev,text])=>(s.promptRevision==null||s.promptRevision===rev)&&base===text.trim())){
       s.templates.unshift({base:s.base,time:Date.now()});
       s.base=standardBase;
     }
