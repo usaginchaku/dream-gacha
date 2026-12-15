@@ -164,6 +164,7 @@ function resolvePersona(s,p,work){
 function comparePersona(s,body){
   let blocks=commonBlocks(s);
   if(!body.trim()||!profileText(blocks).trim())return null;
+  if(body===profileText(blocks))return {blocks,overrides:{},body:""};
   if(blocks.length===1&&body!==blocks[0].body&&!body.startsWith(blocks[0].body+"\n")&&
      !blockUsers(s,blocks[0].id).length&&blocks[0].body.includes("\n")){
     blocks=splitBlock(blocks[0]);
@@ -343,7 +344,17 @@ function validateProfiles(s,fail){
   s.profileRevision??=2;
 }
 function readBackup(data){
-  if(data?.schema==="dream-gacha.full-backup"&&data.version===4)return validateImport(migrate(data.data));
+  if(data?.schema==="dream-gacha.full-backup"&&data.version===4){
+    // Check the old identifiers and required fields before migrate assigns new IDs
+    // and fills empty text. Presets and novels had separate ID namespaces.
+    const {novels,presets=[]}=data.data||{};
+    const validList=(items,valid)=>Array.isArray(items)&&items.every(x=>
+      typeof x?.id==="string"&&x.id.trim()&&valid(x))&&new Set(items.map(x=>x.id)).size===items.length;
+    if(!validList(novels,n=>typeof n.body==="string")||
+       !validList(presets,p=>p.snapshot&&typeof p.snapshot==="object"&&!Array.isArray(p.snapshot)))
+      throw Error("旧版の小説または保存条件が不正です");
+    return validateImport(migrate(data.data));
+  }
   if(data?.schema!=="yume-gacha.starlit"||![1,2,3,4].includes(data.version)||
     (data.version===1&&data.data?.profileRevision>=3)||
     (data.version>=2&&(data.data?.profileRevision!==data.version||!Array.isArray(data.data.personas)||

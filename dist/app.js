@@ -66,6 +66,11 @@ function message(t){
 // A suspended tab can lose its IndexedDB connection. Use one handle per
 // transaction, and never reload old state while retrying a pending write.
 let storageReady=false;
+// Keep the token outside state so old saves need no migration and JSON stays portable.
+let saveToken;
+class StaleSaveError extends Error {
+  constructor(){super("別のタブで更新されました。この画面の変更は未保存です。必要な入力を控えて再読み込みしてください")}
+}
 let writeQueue=Promise.resolve();
 function transactionOnce(data){
   return new Promise((resolve,reject)=>{
@@ -80,9 +85,32 @@ function transactionOnce(data){
         const read=data===undefined;
         const tx=db.transaction("data",read?"readonly":"readwrite");
         const store=tx.objectStore("data");
-        const op=read?store.get("state"):store.put(data,"state");
-        tx.oncomplete=()=>{db.close();resolve(op.result)};
-        tx.onabort=()=>{db.close();reject(tx.error||closed())};
+        // Compare and write in one transaction. Publish the new token only on commit.
+        const token=store.get("saveToken");
+        const op=read?store.get("state"):null;
+        let next,writeError,stale=false;
+        if(!read){
+          next=crypto.getRandomValues(new Uint32Array(4)).join("-");
+          token.onsuccess=()=>{
+            stale=token.result!==saveToken;
+            if(stale)return;
+            try{
+              store.put(data,"state");
+              store.put(next,"saveToken");
+            }catch(error){
+              writeError=error;
+              tx.abort();
+            }
+          };
+        }
+        tx.oncomplete=()=>{
+          db.close();
+          if(stale)return reject(new StaleSaveError());
+          if(!read)saveToken=next;
+          else if(!storageReady)saveToken=token.result;
+          resolve(op?.result);
+        };
+        tx.onabort=()=>{db.close();reject(writeError||tx.error||closed())};
       }catch(error){
         db.close();
         reject(error);
@@ -105,6 +133,7 @@ async function storeState(data=s){
   writeQueue=pending.catch(()=>{});
   try{await pending}
   catch(error){
+    if(error instanceof StaleSaveError)throw error;
     if(error?.name==="QuotaExceededError")throw Error("保存できません。端末の空き容量を確認してください");
     throw Error("保存できませんでした。再度お試しください。続く場合はデータ管理から書き出してください");
   }
@@ -352,6 +381,7 @@ function pick(k){
     '<div class="flex" id="category"></div><div class="stack" id="list"></div>',main("setValue","反映する","check",k));
   context.k=k;context.cat=s.filter.categories[k]||"";
   if(k==="relationship")setupBonds();
+  watchEdits("text","fixed");
   $("#query").oninput=pickList;pickList();
 }
 function pickList(){
@@ -401,7 +431,7 @@ function editChar(v){
   watchEdits("charName","charWork","charSeries","charHeight","charTags","charFav","charRest");
 }
 function saveChar(v){
-  const c=s.cast.find(c=>c.id===v)||{id:id()},height=Number(val("charHeight"))||null;
+  const c=s.cast.find(c=>c.id===v)||{id:id()},height=val("charHeight")===""?null:Number(val("charHeight"));
   if(!val("charName")||!val("charWork"))throw Error("名前と作品を入力してください");
   if($("#charHeight").validity.badInput||height!==null&&(!Number.isFinite(height)||height<=0))throw Error("身長は正の数で入力してください");
   if(c.id===s.draft.character&&(c.work!==val("charWork")||(c.series||"")!==val("charSeries")))resetCharacterSettings(s.draft);
@@ -445,25 +475,31 @@ Object.assign(actions,{
 const profileLabel=()=>(s.draft.personal?"今回のみ　":"")+(profiles(s).label||"個別設定");
 const scopeLabel=p=>[p.work,canonLabel(p.series),p.char&&(s.cast.find(c=>c.id===p.char)?.name||"未登録キャラ"),
   SEED.worlds[p.world]?.label,s.stages.find(t=>t.id===p.stage)?.title].filter(Boolean).join(" ／ ");
+// Editing a label must not silently change an out-of-scope selection to "all".
+function scopeOptions(list,value,label=value){
+  return value&&!list.some(([v])=>v===value)?[...list,[value,label+"（現在の候補外）"]]:list;
+}
 function scopeForm(p){
   return check("auto","条件が合うときに自動適用",p.auto)+
-    '<div id="conditions">'+select("work","作品",workOptions(),p.work)+
+    '<div id="conditions">'+select("work","作品",scopeOptions(workOptions(),p.work),p.work)+
     '<div id="seriesBox">'+select("series","部・シリーズ",[])+'</div>'+
     '<details '+(p.char||p.world||p.stage?"open":"")+'><summary>キャラ・世界観・舞台で絞る</summary>'+
     select("char","キャラクター",[])+select("personaWorld","世界観",[["","すべて"],...worldOptions()],p.world)+
-    select("stage","舞台",[["","すべて"],...stageOptions().slice(1)],p.stage)+'</details></div>';
+    select("stage","舞台",scopeOptions([["","すべて"],...stageOptions().slice(1)],p.stage),p.stage)+'</details></div>';
 }
 function bindScope(p){
   function chars(selected){
     const work=val("work"),series=val("series");
     const list=s.cast.filter(c=>(!work||c.work===work)&&(!series||c.series===series));
-    $("#char").innerHTML=opts([["","すべて"],...list.map(c=>[c.id,nameOf(c)+" ／ "+workOf(c)])],selected);
+    const choices=[["","すべて"],...list.map(c=>[c.id,nameOf(c)+" ／ "+workOf(c)])];
+    const current=s.cast.find(c=>c.id===selected);
+    $("#char").innerHTML=opts(scopeOptions(choices,selected,current?nameOf(current):"未登録キャラ"),selected);
   }
   function series(selected){
     const work=val("work");
     const list=work?unique(s.cast.filter(c=>c.work===work).map(c=>c.series).filter(Boolean)):[];
-    $("#seriesBox").hidden=!list.length;
-    $("#series").innerHTML=opts([["","すべて"],...canonPairs(list)],selected);
+    $("#seriesBox").hidden=!list.length&&!selected;
+    $("#series").innerHTML=opts(scopeOptions([["","すべて"],...canonPairs(list)],selected),selected);
   }
   $("#work").onchange=()=>{series("");chars("")};
   $("#series").onchange=()=>chars("");
@@ -1212,7 +1248,7 @@ function backup(){
 }
 Object.assign(actions,{
   settings,writing,oldBase:()=>{$("#base").value=SEED.base},defaultBase:()=>{$("#base").value=standardBase},
-  saveWriting:()=>{
+  saveWriting:async()=>{
     if(!val("base"))throw Error("固定文を入力してください");
     const f={};
     for(const k of Object.keys(formats)){
@@ -1220,9 +1256,13 @@ Object.assign(actions,{
       if(k!=="age")f[k+"Text"]=val(k+"Text");
     }
     if(!validFormat(f))throw Error("カスタムの内容を入力してください");
-    s.avoid=val("avoid");s.format=f;delete s.draft.recipe;
-    if(s.base.trim()!==val("base"))s.templates=[{base:s.base,time:Date.now()},...s.templates].slice(0,10);
-    s.base=val("base");s.style=val("style");s.model=val("model");s.wrap=$("#wrap").checked;commit();back();message("保存しました")
+    const next={...s,avoid:val("avoid"),format:f,draft:{...s.draft},
+      base:val("base"),style:val("style"),model:val("model"),wrap:$("#wrap").checked};
+    delete next.draft.recipe;
+    if(s.base.trim()!==next.base)next.templates=[{base:s.base,time:Date.now()},...s.templates].slice(0,10);
+    await persistReplacement(next);
+    Object.assign(s,next);
+    render();back();message("保存しました");
   },
   pools:()=>pools(),poolTab:v=>{if($("#pool").value===s.pools[context.k].join("\n")||confirm("未保存の変更を破棄して切り替えますか？"))pools(v)},
   poolReset:()=>{$("#pool").value=stockPools()[context.k].join("\n")},

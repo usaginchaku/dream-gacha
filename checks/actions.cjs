@@ -466,3 +466,24 @@ test("整理後と再編集時は変更・除外だけを表示し、共通に�
   set("action3","replace");set("changed3","短髪");set("showInherited",false);
   assert.deepEqual(visible(),[3]);assert.equal(field("changed3").value,"短髪");
 });
+test("執筆設定の保存失敗時は文・履歴を確定せずフォームを保つ",async()=>{
+  const f=fixture(),before=structuredClone(f.state());
+  await f.act("writing");f.set("base","別の固定文");f.set("style","静かに");
+  f.failSave();
+  await assert.rejects(f.act("saveWriting"),/保存失敗/);
+  assert.deepEqual(f.state(),before);
+  assert.equal(f.field("base").value,"別の固定文");
+  assert.ok(f.context().dirty());
+});
+test("身長0は拒否し未反映のシチュ入力は閉じる前に確認",async()=>{
+  const f=fixture(()=>false);
+  const c=f.state().cast[0],before=structuredClone(c);
+  await f.act("manage");await f.act("editChar",c.id);
+  f.set("charHeight","0");
+  await assert.rejects(f.act("saveChar",c.id),/正の数/);
+  assert.deepEqual(c,before);
+  await f.act("pick","situation");
+  f.set("text","窓辺で読書");await f.act("close");
+  assert.ok(f.field("dialog").open);
+  assert.equal(f.field("text").value,"窓辺で読書");
+});
