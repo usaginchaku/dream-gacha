@@ -841,3 +841,107 @@ test("友情を最後まで保ち、初対面・短い付き合いに長年の�
     if(tag==="past")assert.ok(bonds.clashes({...s.draft,relationship:"知り合ったばかりの二人",situation:x}),x);
   }
 });
+
+const {profiles,comparePersona,commonBlocks,profileText,splitBlock,withBlocks,readBackup}=
+  new Function(source+"\nreturn {profiles,comparePersona,commonBlocks,profileText,splitBlock,withBlocks,readBackup}")();
+function inheritance(){
+  const s=withBlocks(initial(),[
+    {id:"age",title:"管理用の見出し",body:"27歳。"},
+    {id:"hobby",title:"趣味",body:"旅が好き。"},
+    {id:"scent",title:"香水",body:"両肩に香水。"}
+  ]);
+  const p={id:"one",name:"大学生",auto:false,work:"",series:"",char:"",world:"",stage:"",
+    mode:"inherit",body:"在学中。",includeWork:false,overrides:{age:{action:"replace",body:"21歳。"},scent:{action:"exclude"}}};
+  s.byWork[findChar(s).work]="作品の経歴。";
+  s.personas=[p];s.defaultPersona=p.id;
+  return s;
+}
+test("継承・置換・除外・追加と作品別の切替。管理用見出しや元の値を出力しない",()=>{
+  const s=inheritance(),p=s.personas[0];
+  assert.deepEqual(profiles(s),{common:"21歳。\n旅が好き。\n在学中。",work:"",label:"大学生"});
+  assert.doesNotMatch(compose(s),/管理用の見出し|27歳。|両肩に香水。|作品の経歴。/);
+  p.includeWork=true;
+  assert.match(compose(s),/作品の経歴。/);
+  s.heroBlocks[0].body="28歳。";s.heroBlocks[1].body="散歩が好き。";s.heroBlocks[2].title="習慣";
+  s.heroBlocks.reverse();s.heroBlocks.push({id:"voice",title:"",body:"澄んだ声。"});
+  assert.equal(profiles(s).common,"散歩が好き。\n21歳。\n澄んだ声。\n在学中。");
+  delete p.overrides.age;
+  assert.match(profiles(s).common,/28歳。/);
+  p.overrides={};p.body="";assert.equal(profiles(s).common,profileText(s.heroBlocks));
+  for(const b of s.heroBlocks)p.overrides[b.id]={action:"exclude"};
+  p.includeWork=false;
+  assert.equal(profiles(s).common,"");
+  assert.doesNotMatch(compose(s),/【夢主設定/);
+  assert.deepEqual(profiles(validateImport(structuredClone(s))),profiles(s));
+});
+test("既存v1は独立で読み込み、比較とv2往復でも本棚・履歴・確定済み設定は不変",()=>{
+  const s=initial(),hero="仮名\n共通の年齢\n共通の趣味",text="別名\n別の出身\n共通の年齢\n共通の趣味";
+  s.hero=hero;delete s.profileRevision;
+  s.personas=[{id:"a",name:"独立",auto:false,work:"",char:"",world:"",stage:"",body:text}];s.defaultPersona="a";
+  s.history=[snapshot(s)];
+  s.books=[{id:"b",name:"本",body:"小説",prompt:"直接編集した全文",snap:snapshot(s)}];
+  const original=structuredClone(s),prompt=compose(s),schema="yume-gacha.starlit";
+  const old=readBackup({schema,version:1,data:s});
+  assert.equal(old.personas[0].mode,"standalone");
+  assert.equal(compose(old),prompt);
+  const proposal=comparePersona(old,text);
+  assert.deepEqual(proposal.overrides,{common:{action:"replace",body:"別名\n別の出身"}});
+  const next=withBlocks(old,proposal.blocks);
+  assert.equal(profileText(next.heroBlocks),hero);
+  Object.assign(next.personas[0],{mode:"inherit",body:proposal.body,overrides:proposal.overrides,includeWork:false});
+  const after=readBackup(JSON.parse(JSON.stringify({schema,version:2,data:next})));
+  assert.equal(compose(after),prompt);
+  after.heroBlocks[1].body="新しい年齢";
+  assert.match(compose(after),/新しい年齢/);
+  for(const snap of [after.history[0],after.books[0].snap]){
+    restore(after,snap);
+    assert.equal(compose(after),prompt);
+    assert.equal(profiles(after).common,text);
+  }
+  assert.deepEqual(after.history,original.history);
+  assert.deepEqual(after.books,original.books);
+});
+test("比較候補は全文一致時のみ。重複・曖昧な差分・参照済み項目の自動分割を避ける",()=>{
+  const s=initial();s.hero="A\nB\nC";
+  assert.equal(comparePersona(s,"X\nY\nC"),null);
+  assert.equal(comparePersona(s,"X\nB\nB\nC"),null);
+  assert.equal(comparePersona(s,"X\nＱ\nＣ"),null);
+  assert.equal(comparePersona(s,"A\nB\nC\nD").body,"D");
+  s.personas=[{mode:"inherit",overrides:{common:{action:"exclude"}}}];
+  assert.equal(comparePersona(s,"X\nB\nC"),null);
+  const block=commonBlocks(s)[0];
+  for(const body of ["A\nB","A\n\nB\n\nC\n","日本語\n<>&\n文字列","\n冒頭\n終わり"]){
+    assert.equal(profileText(splitBlock({...block,body})),body);
+  }
+});
+test("破損した差分、重複ID、未知の版を読込前に拒否",()=>{
+  const schema="yume-gacha.starlit";
+  for(const bad of [
+    s=>s.profileRevision=3,s=>s.heroBlocks.push({...s.heroBlocks[0]}),s=>s.heroBlocks=[],
+    s=>s.heroBlocks[0].id="__proto__",s=>s.heroBlocks[0].body=0,s=>s.hero="二重の正本",
+    (s,p)=>p.mode="unknown",(s,p)=>p.includeWork="true",(s,p)=>p.overrides.missing={action:"exclude"},
+    (s,p)=>p.overrides.age.action="hide",(s,p)=>p.overrides.age.body=" ",(s,p)=>p.overrides.scent.body="残り"
+  ]){
+    const s=inheritance();bad(s,s.personas[0]);
+    assert.throws(()=>readBackup({schema,version:2,data:s}));
+  }
+  assert.throws(()=>readBackup({schema,version:3,data:initial()}));
+});
+test("3連の候補別に作品別設定を解決し、今回の夢主とプリセットの優先順を保つ",()=>{
+  const s=inheritance(),ids=s.cast.filter(c=>!c.archived).filter((c,i,a)=>a.findIndex(x=>x.work===c.work)===i).slice(0,3).map(c=>c.id);
+  s.cast.forEach(c=>{c.archived=!ids.includes(c.id);s.byWork[c.work]="作品 "+c.work});
+  s.personas[0].includeWork=true;
+  s.defaultPersona="";
+  s.presets=[{id:"linked",name:"指定",auto:false,persona:"one"}];
+  s.draft.preset="linked";
+  assert.match(profiles(s).common,/21歳。/);
+  s.draft.personal={common:"今回の全文",work:""};
+  assert.equal(profiles(s).common,"今回の全文");
+  s.defaultPersona="one";delete s.draft.personal;
+  const group=draw(s,null,3);assert.equal(group.length,3);
+  for(const d of group){
+    const snap=snapshot(s,d);
+    assert.equal(snap.profile.work,"作品 "+snap.character.work);
+    assert.equal(snap.profile.common,"21歳。\n旅が好き。\n在学中。");
+  }
+});

@@ -12,7 +12,7 @@ const legacyHero=SEED.hero.replace("ネームレスの夢主","ネームレス�
 const dreamProfile=text=>text===legacyHero?SEED.hero:text;
 const openingDraft={character:"pack-9c9b4c3a7445ca",relationship:"両片想い",situation:"夕立に降られ、軒先で肩を寄せて雨宿りする",mood:"じれったい",extra:"手や指先の接触を印象的に描く",free:"",sub:""};
 const initial=()=>({
-  openingRevision:2,bondRevision:1,encounterRevision:1,wordingRevision,
+  profileRevision:2,openingRevision:2,bondRevision:1,encounterRevision:1,wordingRevision,
   promptRevision,
   castRevision,cast:copy(CAST),pools:stockPools(),world:"canon",stage:"",stages:copy(SEED.stages),
   hero:"ネームレスの夢主。性別・外見を一律に決めず、状況に自然な言動を描く。",
@@ -127,6 +127,106 @@ function draw(s,only=null,count=1){
   if(out.length===1&&changing.every(k=>out[0][k]===s.draft[k]))throw Error("ほかの候補がありません。絞り込みをゆるめてください");
   return out;
 }
+// A plain hero is the original single, untitled block. Never store two editable copies.
+function commonBlocks(s){
+  return s.heroBlocks??[{id:"common",title:"",body:s.hero}];
+}
+function withBlocks(s,blocks){
+  const next={...s,heroBlocks:blocks};
+  delete next.hero;
+  return next;
+}
+function blockUsers(s,key){
+  return s.personas.filter(p=>p.mode==="inherit"&&Object.hasOwn(p.overrides,key));
+}
+function profileText(blocks,changes={},extra=""){
+  const parts=[];
+  for(const block of blocks){
+    const edit=Object.hasOwn(changes,block.id)?changes[block.id]:null;
+    if(edit?.action==="exclude")continue;
+    const body=edit?edit.body:block.body;
+    if(body)parts.push(body);
+  }
+  if(extra)parts.push(extra);
+  return parts.join("\n");
+}
+function resolvePersona(s,p,work){
+  const inherit=p?.mode==="inherit";
+  const common=!p?profileText(commonBlocks(s)):inherit?profileText(commonBlocks(s),p.overrides,p.body):p.body;
+  return {common,work:!p||inherit&&p.includeWork?s.byWork[work]||"":"",label:p?p.name:"共通・作品別"};
+}
+// Suggest only exact, unique, whole-line matches. Unmatched runs with several
+// possible destinations are left for manual editing. Never run on load.
+function comparePersona(s,body){
+  let blocks=commonBlocks(s);
+  if(!body.trim()||!profileText(blocks).trim())return null;
+  if(blocks.length===1&&body!==blocks[0].body&&!body.startsWith(blocks[0].body+"\n")&&
+     !blockUsers(s,blocks[0].id).length&&blocks[0].body.includes("\n")){
+    blocks=splitBlock(blocks[0]);
+  }
+  const text="\n"+body+"\n",overrides={};
+  let pos=0,first=0,matched=0;
+  function gap(end,value){
+    if(end===first)return !value;
+    if(value&&end-first!==1)return false;
+    for(let i=first;i<end;i++)overrides[blocks[i].id]=value?{action:"replace",body:value}:{action:"exclude"};
+    return true;
+  }
+  for(const [i,b] of blocks.entries()){
+    const needle="\n"+b.body+"\n",start=text.indexOf(needle);
+    if(start<0||!b.body.trim())continue;
+    if(start<pos||start!==text.lastIndexOf(needle)||!gap(i,text.slice(pos+1,start)))return null;
+    matched++;
+    first=i+1;
+    pos=start+needle.length-1;
+  }
+  let extra=body.slice(pos);
+  if(!matched)return null;
+  if(first<blocks.length){
+    if(!gap(blocks.length,extra))return null;
+    extra="";
+  }
+  if(profileText(blocks,overrides,extra)!==body)return null;
+  return {blocks,overrides,body:extra};
+}
+function splitBlock(block){
+  // Keep blank lines with the preceding paragraph. Splitting must be lossless.
+  const leading=block.body.match(/^\n*/)[0];
+  const parts=block.body.slice(leading.length).split(/\n(?=[^\n])/);
+  parts[0]=leading+parts[0];
+  return parts.map((body,i)=>i?{id:id(),title:"",body}:{...block,body});
+}
+function validateProfiles(s,fail){
+  const record=v=>v&&typeof v==="object"&&!Array.isArray(v);
+  const string=v=>typeof v==="string";
+  if(s.profileRevision!==undefined&&s.profileRevision!==2)fail();
+  if(s.heroBlocks===undefined){
+    if(!string(s.hero))fail();
+  }else if(s.hero!==undefined||!Array.isArray(s.heroBlocks)||!s.heroBlocks.length||
+    !s.heroBlocks.every(b=>record(b)&&string(b.id)&&/^[\w-]+$/.test(b.id)&&!Object.hasOwn(Object.prototype,b.id)&&string(b.title)&&string(b.body)))fail();
+  const blocks=commonBlocks(s),ids=new Set(blocks.map(b=>b.id));
+  if(ids.size!==blocks.length)fail();
+  for(const p of s.personas){
+    if(p.mode===undefined)p.mode="standalone";
+    if(p.mode==="standalone"){
+      if(p.overrides!==undefined||p.includeWork!==undefined)fail();
+      continue;
+    }
+    if(p.mode!=="inherit"||typeof p.includeWork!=="boolean"||!record(p.overrides))fail();
+    for(const [key,v] of Object.entries(p.overrides)){
+      if(!ids.has(key)||!record(v))fail();
+      if(v.action==="exclude"?v.body!==undefined:v.action!=="replace"||!string(v.body)||!v.body.trim())fail();
+    }
+  }
+  s.profileRevision=2;
+}
+function readBackup(data){
+  if(data?.schema==="dream-gacha.full-backup"&&data.version===4)return validateImport(migrate(data.data));
+  if(data?.schema!=="yume-gacha.starlit"||![1,2].includes(data.version)||
+    (data.version===2&&(data.data?.profileRevision!==2||!Array.isArray(data.data.personas)||
+      data.data.personas.some(p=>!p?.mode))))throw Error("未対応のバックアップです");
+  return validateImport(data.data);
+}
 function profiles(s,d=s.draft){
   if(d.personal)return d.personal;
   const c=findChar(s,d),scope=scopeOf(s,d);
@@ -142,7 +242,7 @@ function profiles(s,d=s.draft){
   if(link&&(link.id===d.preset||scopeRank(link,scope)>=best)){
     chosen=s.personas.find(p=>p.id===link.persona)||chosen;
   }
-  return chosen?{common:chosen.body,work:"",label:chosen.name}:{common:s.hero,work:s.byWork[c?.work]||"",label:"共通・作品別"};
+  return resolvePersona(s,chosen,c?.work);
 }
 function notesFor(s){
   const c=findChar(s);
@@ -220,7 +320,7 @@ function reusableDraft(snap){
 }
 function upgradeWording(s){
   if(s.wordingRevision===wordingRevision)return;
-  s.hero=dreamProfile(s.hero);
+  if(!s.heroBlocks)s.hero=dreamProfile(s.hero);
   for(const k of s.wordingRevision?["relationship"]:fields){
     const update=x=>{
       const label=s.wordingRevision?x:revisedLabel(k,x);
@@ -348,7 +448,7 @@ function validate(s){
   const fail=()=>{throw Error("バックアップの形式が正しくありません")};
   const str=x=>typeof x==="string";
   const validSnap=x=>x?.draft&&keys.every(k=>str(x.draft[k]))&&[x.draft.free,x.draft.sub,x.draft.twist,x.draft.personal?.common,x.draft.personal?.work].every(a=>a==null||str(a))&&Object.hasOwn(SEED.worlds,x.world)&&x.locks&&typeof x.locks==="object";
-  if(!s||!validSnap(s)||!str(s.base)||!Object.hasOwn(targets,s.model)||!s.filter?.categories||!s.byWork||!Object.values(s.byWork).every(str)||!str(s.hero)||!str(s.style)||
+  if(!s||!validSnap(s)||!str(s.base)||!Object.hasOwn(targets,s.model)||!s.filter?.categories||!s.byWork||!Object.values(s.byWork).every(str)||!str(s.style)||
     ![s.cast,s.stages,s.notes,s.books,s.history,s.templates].every(Array.isArray)||!findChar(s)||
     !s.cast.every(c=>c&&str(c.name)&&str(c.id)&&Array.isArray(c.tags)&&c.tags.every(str))||
     !fields.every(k=>Array.isArray(s.pools?.[k])&&s.pools[k].every(str))||
@@ -362,6 +462,7 @@ function validate(s){
     !s.personas.every(p=>p&&str(p.id)&&p.id&&str(p.name)&&str(p.body)&&typeof p.auto==="boolean"&&
       ["char","work","world","stage"].every(k=>str(p[k]))&&str(p.series??"")&&(!p.series||p.work))||
     !record(s.prefs)||!Object.entries(s.prefs).every(([k,map])=>fields.includes(k)&&record(map)&&Object.values(map).every(v=>["fav","rest"].includes(v))))fail();
+  validateProfiles(s,fail);
   if(!Array.isArray(s.presets)||!s.presets.every(validPreset)||
     new Set(s.presets.map(p=>p.id)).size!==s.presets.length||
     s.presets.some(p=>p.persona&&!s.personas.some(x=>x.id===p.persona)))fail();
