@@ -1064,3 +1064,13 @@ test("別タブ更新後は古い画面のキューから上書きしない",asy
   assert.deepEqual(db.writes,[false]);
   assert.equal((await db.read()).wrap,false);
 });
+test("旧版v4の欠落・重複を変換前に拒否し、異なる種類の同一IDは残す",()=>{
+  const read=new Function(source+";return readBackup")();
+  const novel={id:"one",body:"架空本文"},preset={id:"one",snapshot:{}};
+  const load=data=>read({schema:"dream-gacha.full-backup",version:4,data:{characters:[initial().cast[0]],...data}});
+  for(const invalid of [{},{novels:[{...novel,body:0}]},{novels:[novel,novel]},
+    {novels:[{body:"空"}]},{novels:[],presets:[preset,preset]},{novels:[],presets:[{id:"one"}]}])
+    assert.throws(()=>load(invalid),/旧版/);
+  const state=load({novels:[novel],presets:[preset]});
+  assert.deepEqual(state.books.map(b=>b.body),["","架空本文"]);
+});
