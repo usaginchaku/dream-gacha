@@ -157,6 +157,20 @@ test("全操作の呼び出し・画面遷移・変更の反映",async()=>{
   console.log(f.seen.size+" actions");
 });
 
+test("バックアップ名は端末の現地日時を秒まで含み、日付をまたいでも内容は変わらない",async t=>{
+  const f=fixture();
+  t.mock.timers.enable({apis:["Date"],now:new Date(2026,11,31,23,59,59).getTime()});
+  await f.act("backup");await f.act("export");
+  t.mock.timers.tick(1000);await f.act("export");
+  t.mock.timers.tick(1000);await f.act("export");
+  assert.deepEqual(f.files.map(file=>file.name),[
+    "yume-gacha-2026-12-31_23-59-59.json",
+    "yume-gacha-2027-01-01_00-00-00.json",
+    "yume-gacha-2027-01-01_00-00-01.json"
+  ]);
+  assert.ok(f.files.every(file=>file.data===f.files[0].data));
+});
+
 test("夢主の保存に失敗しても再入力は不要で、未保存のデータを一覧に加えない",async()=>{
   const f=fixture();
   await f.act("personas");await f.act("editPersona");
