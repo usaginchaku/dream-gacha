@@ -13,7 +13,7 @@ const legacyHero=SEED.hero.replace("ネームレスの夢主","ネームレス�
 const dreamProfile=text=>text===legacyHero?SEED.hero:text;
 const openingDraft={character:"pack-9c9b4c3a7445ca",relationship:"両片想い",situation:"夕立に降られ、軒先で肩を寄せて雨宿りする",mood:"じれったい",extra:"手や指先の接触を印象的に描く",free:"",sub:""};
 const initial=()=>({
-  openingRevision:2,bondRevision:1,wordingRevision,
+  openingRevision:2,bondRevision:1,encounterRevision:1,wordingRevision,
   promptRevision,
   castRevision,cast:copy(CAST),pools:stockPools(),world:"canon",stage:"",stages:copy(SEED.stages),
   hero:"ネームレスの夢主。性別・外見を一律に決めず、状況に自然な言動を描く。",
@@ -29,7 +29,8 @@ const nameOf=c=>c?.name.replace(/[（(]成人版[）)]$/,"").replace("・成人�
 const canonLabel=x=>x==="主人公"?"原作主人公":x;
 const workOf=c=>[c?.work,canonLabel(c?.series)].filter(Boolean).join("  /  ");
 const rules=Object.fromEntries(fields.map(k=>[k,SEED.rules[k].map(([name,src])=>[name,new RegExp(src)])]));
-const category=(k,x)=>rules[k].find(([name,re])=>re.test(x))?.[0]||(k==="situation"?"日常":"その他");
+const category=(k,x)=>(k==="situation"&&encounterInfo.get(x)?.categoryName)||
+  (k==="relationship"&&x===friendship?"友情系":"")||rules[k].find(([name,re])=>re.test(x))?.[0]||(k==="situation"?"日常":"その他");
 function fitsHeight(c,f){
   if(!f.min&&!f.max)return true;
   if(!c.heightCm||f.min&&c.heightCm<+f.min)return false;
@@ -38,8 +39,9 @@ function fitsHeight(c,f){
 function candidates(s,k,f=s.filter,c=findChar(s)){
   if(k==="character")return s.cast.filter(c=>!c.archived&&(!f.work||f.work===c.work)&&(!f.series||f.series===c.series)&&
     (!f.tag||c.tags.includes(f.tag))&&(!f.favorites||c.favorite)&&fitsHeight(c,f)).map(c=>c.id);
+  const setting=stockSetting(s);
   return s.pools[k].filter(x=>s.prefs?.[k]?.[x]!=="rest"&&((s.draft.recipe||s.format).age!=="原作年齢"||!/成人同士|前戯|欲情|ディープキス|押し倒/.test(x))&&
-    (k!=="situation"||fits(x,s.world,c))&&(!f.categories[k]||f.categories[k]===category(k,x)));
+    (k!=="situation"||fitsScene(s,x,c,setting))&&(!f.categories[k]||f.categories[k]===category(k,x)));
 }
 function incompatible(rel,x){
   if(starts.test(x)&&!starts.test(rel)){
@@ -62,6 +64,7 @@ function draw(s,only=null,count=1){
   }
   const changing=keys.filter(k=>(!only||k===only)&&!s.locks[k]);
   if(!changing.length)throw Error("固定を解除すると引き直せます");
+  const setting=stockSetting(s);
   const available={},cast=new Map(s.cast.map(c=>[c.id,c]));
   for(const k of changing){
     available[k]=candidates(s,k,s.filter,changing.includes("character")?null:findChar(s));
@@ -73,15 +76,31 @@ function draw(s,only=null,count=1){
     const d=copy(s.draft),pools={};
     for(const [index,k] of changing.entries()){
       let list=available[k];
-      if(k==="character"&&changing.includes("situation")){
-        list=list.filter(character=>available.situation.some(x=>fits(x,s.world,cast.get(character))));
+      if(k==="character"){
+        const scenes=available.situation||[d.situation];
+        const fitting=list.filter(character=>scenes.some(x=>fitsScene(s,x,cast.get(character),setting)));
+        if(fitting.length||available.situation)list=fitting;
       }
-      if(k==="situation")list=list.filter(x=>fits(x,s.world,cast.get(d.character)));
+      if(k==="situation")list=list.filter(x=>fitsScene(s,x,cast.get(d.character),setting));
       if(k!=="character"){
         const fixed={...d};
         for(const later of changing.slice(index+1))fixed[later]="";
-        const consistent=list.filter(x=>!clashes({...fixed,[k]:x}));
+        // Check narrow downstream pools before committing to a relationship.
+        // Stop at the first match, without materializing a table of pairs.
+        const consistent=list.filter(x=>{
+          const next={...fixed,[k]:x};
+          if(clashes(next))return false;
+          if(k==="relationship"&&available.situation&&!available.situation.some(scene=>
+            fitsScene(s,scene,cast.get(d.character),setting)&&!clashes({...next,situation:scene})))return false;
+          if((k==="relationship"||k==="situation")&&next.relationship.includes(friendship)){
+            if(available.mood&&!available.mood.some(m=>!clashes({...next,mood:m})))return false;
+            if(available.extra&&!available.extra.some(e=>!clashes({...next,extra:e})))return false;
+          }
+          return true;
+        });
         if(consistent.length)list=consistent;
+        else if(!clashes({...fixed,[k]:""}))
+          throw Error(labels[k]+"に合う候補がありません。固定や絞り込みを確認してください");
       }
       if(!list.length)throw Error("世界観に合う候補がありません");
       pools[k]=list;
@@ -95,7 +114,7 @@ function draw(s,only=null,count=1){
         const alternative=pools[k].find(x=>{
           if(x===prev||x===s.draft[k])return false;
           const alt={...d,[k]:x};
-          if(clashes(alt)||!fits(alt.situation,s.world,findChar(s,alt)))return false;
+          if(clashes(alt)||!fitsScene(s,alt.situation,findChar(s,alt),setting))return false;
           return !out.some(p=>changing.every(j=>p[j]===(j===k?x:d[j])));
         });
         if(alternative!==undefined){d[k]=alternative;break}
@@ -160,6 +179,7 @@ function compose(s){
     add("舞台・"+stage.title,content);
   }
   for(const k of fields)add(labels[k],d[k]);
+  add("風習と舞台",settingNote(s,c,d));
   add("関係の推移",timeline(d.relationship,d.situation));
   if(Object.hasOwn(openIdeas,d.extra))add("発想の方向",openIdeas[d.extra]);
   add("物語に織り込むひとひねり",d.twist);add("補助シチュ",d.sub);add("夢主設定",p.common);add("作品別の夢主設定・"+c.work,p.work);
@@ -282,7 +302,7 @@ function refreshCast(s){
 function migrate(old){
   const s=initial();
   if(!Array.isArray(old.characters)||!old.characters.length)throw Error("キャラ一覧のないバックアップです");
-  s.castRevision=1;delete s.promptRevision;delete s.wordingRevision;
+  s.castRevision=1;delete s.encounterRevision;delete s.promptRevision;delete s.wordingRevision;
   s.cast=old.characters.map(c=>({tags:[],...c}));
   for(const k of fields)if(Array.isArray(old.pools?.[k]))s.pools[k]=old.pools[k];
   s.hero=old.protagonistProfile??SEED.hero;s.byWork=old.workProtagonistProfiles||copy(SEED.byWork);
@@ -357,6 +377,7 @@ function validate(s){
   }
   upgradeBonds(s);
   upgradeWording(s);
+  upgradeEncounters(s);
   checkTwist(s.draft);
   if(s.promptRevision!==promptRevision){
     if(s.base.trim()===SEED.base.trim()){

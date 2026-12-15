@@ -1,7 +1,7 @@
 // Reproducible smoke test. Counts only the contradictions defined by clashes().
 const {readFileSync}=require("node:fs");
 const assert=require("node:assert/strict");
-const src=["cast","seed","story","bonds","engine","twists"].map(x=>readFileSync(__dirname+"/../dist/"+x+".js","utf8")).join("\n");
+const src=["cast","seed","encounters","story","bonds","engine","twists"].map(x=>readFileSync(__dirname+"/../dist/"+x+".js","utf8")).join("\n");
 let state=20261214;
 const rng=Object.create(Math);
 rng.random=()=>((state=(Math.imul(1664525,state)+1013904223)>>>0)/4294967296);

@@ -156,7 +156,7 @@ function menu(){
     entry("notes","キャラカルテ",nameOf(findChar(s)),"file")));
 }
 function conflict(){
-  return !fits(s.draft.situation,s.world,findChar(s))||!fits(s.draft.sub,s.world,findChar(s))?"世界観とシチュエーションが合わない可能性があります。変更するか、そのまま使えます。":clashes(s.draft)?"関係性とシチュエーションの組み合わせをご確認ください。":"";
+  return !fitsScene(s,s.draft.situation,findChar(s))||!fitsScene(s,s.draft.sub,findChar(s))?"世界観とシチュエーションが合わない可能性があります。変更するか、そのまま使えます。":clashes(s.draft)?"関係性とシチュエーションの組み合わせをご確認ください。":"";
 }
 function modal(title,html,buttons="",back=null){
   if(typeof html!=="string"||typeof buttons!=="string"||(back!==null&&typeof back!=="function"))
@@ -225,7 +225,7 @@ async function init(){
   document.querySelector("main").inert=true;
   try{
     const data=await transact();
-    const migrateData=data&&(!data.bondRevision||data.wordingRevision!==wordingRevision||data.castRevision!==castRevision||data.promptRevision!==promptRevision);
+    const migrateData=data&&(!data.bondRevision||!data.encounterRevision||data.wordingRevision!==wordingRevision||data.castRevision!==castRevision||data.promptRevision!==promptRevision);
     s=validate(data||initial());
     storageReady=true;
     if(updateOpening(s)||migrateData)storeState().catch(e=>message(e.message));

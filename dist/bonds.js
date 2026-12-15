@@ -31,6 +31,7 @@ const bondGroups={
   read:["好意に気づいているが関係を変えずにいる二人","二人とも、自分だけが片想いをしていると思っている","夢主だけが相手の好意に気づいている","キャラだけが夢主の好意に気づいている","二人とも相手の好意に気づいていない","夢主は脈がないと思っている","キャラは脈がないと思っている"],
   state:["夢主だけがキャラの本当の顔を知っている","季節ごとに同じ場所で会う約束をしている二人","互いの初恋の相手だった二人","運命に引き離され、再び巡り合った二人","未練が残っている","喧嘩中","すれ違い中","仲直り直後","疎遠になっていた","秘密を共有","告白された直後","別れ話を切り出せずにいる","告白して返事を待っている","告白されて返事を保留している","一度振った・振られた後","秘密を共有している二人","かつて対立していた二人","年に一度だけ会う二人","夢主は以前から相手に憧れていた","キャラは以前から夢主に憧れていた","夢主だけが相手を知っていた","キャラだけが夢主を知っていた","互いに噂だけは聞いていた","その日、夢主は恋に落ちる"]
 };
+for(const [k,list] of Object.entries(encounterBonds))bondGroups[k].push(...list);
 const bondIndex=new Map(bondKeys.flatMap(k=>bondGroups[k].map(x=>[x,k])));
 const unpackBond=new Map([
   ["互いに頼りにしている相棒","相棒。互いに頼りにしている"],
@@ -57,6 +58,8 @@ const meetingState=x=>/憧れていた|だけが.*知っていた|噂だけ|そ�
 function bondConflict(p){
   const {time,role,close,dating,love,aware,read,state}=p;
   const first=starts.test(time),penpal=time?.startsWith("手紙");
+  if(love===friendship&&(dating||aware||read||/恋愛でも/.test(role)||/告白|返事|別れ話|未練/.test(state)))return true;
+  if(/昔なじみ/.test(close)&&/ばかり|数か月/.test(time))return true;
   if(first){
     if(role&&!["隣人","依頼人と担当者","友達の友達","護衛する側とされる側","同僚","同僚・仕事仲間","同期"].includes(role))return true;
     if(!penpal)return !!(close||dating||love||aware||read||state&&!meetingState(state));
@@ -114,6 +117,7 @@ function bondTimeline(text){
     else if(p.state)notes.push("直接会うのは今回が初めて。以前から知っていた範囲と、その場で初めて知ることを区別する。");
     else notes.push("二人はこの場で初めて知り合う。出会う前からの恋心や共有の思い出を前提にしない。");
   }else if(p.time?.startsWith("手紙"))notes.push("交流は手紙だけで、今回が初めての対面。");
+  if(p.love===friendship)return "二人の友情を描く。親密さや献身を恋心の伏線にせず、結末まで友人として扱う。";
   if(p.aware||p.read||p.love)notes.push("物語の冒頭で、誰が誰に惹かれ、自分の恋心にどこまで気づき、相手の気持ちをどう捉えているかを区別する。描写は視点人物が知り得る範囲にとどめる。");
   if(p.aware?.includes("だけ"))notes.push("自覚していない側にも、まだ恋と気づかない好意がある。");
   return notes.join("");

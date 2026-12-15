@@ -1,7 +1,7 @@
 const {readFileSync} = require('node:fs');
 const assert = require('node:assert/strict');
 const {test} = require('node:test');
-const source = ['cast','seed','story','bonds','engine','twists'].map(file => readFileSync(__dirname+'/dist/'+file+'.js','utf8')).join('\n');
+const source = ['cast','seed','encounters','story','bonds','engine','twists'].map(file => readFileSync(__dirname+'/dist/'+file+'.js','utf8')).join('\n');
 const {fits,checkTwist,SEED,initial,updateOpening,validate,validateImport,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate} =
   new Function(source+'\nreturn {fits,checkTwist,SEED,initial,updateOpening,validate,validateImport,draw,compose,findChar,candidates,snapshot,restore,suggestions,migrate}')();
 test('キャラ・舞台・候補',()=>{
@@ -10,7 +10,7 @@ test('キャラ・舞台・候補',()=>{
   assert.equal(new Set(s.cast.map(c=>c.work)).size,22);
   assert.equal(candidates(s,'character').length,264);
   assert.equal(s.stages.length,20);
-  assert.equal(Object.values(s.pools).flat().length,583);
+  assert.equal(Object.values(s.pools).flat().length,847);
 });
 test('3連の固定、重複防止、お休み除外、世界観',()=>{
   const s=initial();
@@ -732,4 +732,75 @@ test("夢主と原作主人公を区別し、部とタグの検索キーを維�
   s.filter.series="";s.filter.tag="主人公";
   assert.ok(candidates(s,"character").length);
   assert.doesNotMatch(compose(s).replaceAll("原作主人公",""),/主人公/);
+});
+
+const events=new Function(source+';return {previousPools,encounterGroups,additions,localTradition,sceneWeight,region,stockSetting,friendship,encounterInfo}')();
+test("既存の標準リストだけに一度追加し、独自候補・お休み・本棚を維持",()=>{
+  const s=initial();delete s.encounterRevision;
+  s.pools=events.previousPools();s.pools.mood.pop();s.pools.extra.push("私の指定");
+  const before=structuredClone(s.pools);
+  s.prefs.situation={[before.situation[0]]:"rest",[before.situation[1]]:"fav"};
+  s.books=[{id:"book",name:"旧",body:"",prompt:"保存文",snap:snapshot(s)}];
+  const original=structuredClone(s.books);
+  validateImport(s);validateImport(s);
+  assert.deepEqual(s.pools.situation,initial().pools.situation);
+  assert.deepEqual(s.pools.relationship,initial().pools.relationship);
+  assert.deepEqual(s.pools.mood,before.mood);assert.deepEqual(s.pools.extra,before.extra);
+  assert.deepEqual(s.books,original);assert.equal(s.prefs.situation[before.situation[1]],"fav");
+  assert.ok(!candidates(s,"situation").includes(before.situation[0]));
+  s.pools.situation=before.situation;validate(s);assert.deepEqual(s.pools.situation,before.situation);
+});
+test("新しい場面は重複なく分類され、選択時の文字列をそのまま出力する",()=>{
+  const s=initial();
+  assert.equal(events.encounterGroups.flatMap(g=>g[2].trim().split("\n")).length,200);
+  assert.equal(events.additions.situation.length,200);
+  for(const x of events.additions.situation){
+    assert.ok(x&&x.trim()===x&&!x.includes("*"),x);
+    assert.equal(wording.category("situation",x),events.encounterInfo.get(x).categoryName);
+    s.draft.situation=x;assert.ok(compose(s).includes("【シチュエーション】\n"+x+"\n"));
+  }
+});
+test("原作の土地、舞台の上書き、未登録、制限なし、固定した行事",()=>{
+  const s=initial(),part=n=>s.cast.find(c=>c.work==="ジョジョの奇妙な冒険"&&c.series===n+"部");
+  const bean=s.pools.situation.find(x=>x.includes("節分の豆まき"));
+  const weight=(x,c)=>events.sceneWeight(x,"","",events.region(s,c,""));
+  assert.equal(weight(bean,part(5)),.12);assert.equal(weight(bean,part(4)),2);
+  assert.equal(weight(bean,{work:"未登録"}),1);
+  assert.equal(weight(s.pools.situation.find(x=>x.includes("レイ・デー")),part(9)),2);
+  s.draft.character=part(5).id;s.draft.situation=bean;s.locks={character:true,situation:true};
+  assert.match(compose(s),/風習と舞台/);
+  for(const d of draw(s,null,3))assert.equal(d.situation,bean);
+  s.world="modern";assert.doesNotMatch(compose(s),/風習と舞台/);
+  s.world="unrestricted";assert.equal(weight(bean,part(5)),1);assert.doesNotMatch(compose(s),/風習と舞台/);
+  s.stage="builtin-stage-taisho-romance";s.pools.situation=["スマホ","手紙"];
+  assert.deepEqual(candidates(s,"situation"),["手紙"]);
+  s.stages.find(t=>t.id===s.stage).body="自由な舞台";
+  assert.deepEqual(candidates(s,"situation"),s.pools.situation);
+});
+test("好意の向きを絞ったときは関係性も合わせ、矛盾する固定を勝手に外さない",()=>{
+  const s=initial();
+  for(const [who,other] of [["夢主","キャラ"],["キャラ","夢主"]]){
+    s.filter.categories.situation=who+"からの好意";
+    s.pools.relationship=[other+"側の片想い",who+"側の片想い","初対面",events.friendship];
+    for(const d of draw(s,null,3)){
+      assert.equal(d.relationship,who+"側の片想い");
+      assert.equal(wording.category("situation",d.situation),s.filter.categories.situation);
+    }
+    s.locks.relationship=true;s.draft.relationship=other+"側の片想い";
+    assert.throws(()=>draw(s,"situation"),/固定や絞り込み/);
+    assert.equal(s.draft.relationship,other+"側の片想い");s.locks={};
+  }
+});
+test("友情を最後まで保ち、初対面・短い付き合いに長年の思い出を足さない",()=>{
+  const s=initial();s.draft.relationship=events.friendship;s.locks.relationship=true;
+  assert.match(compose(s),/結末まで友人/);
+  for(let i=0;i<20;i++)for(const d of draw(s,null,3)){
+    assert.doesNotMatch(d.situation+d.mood+d.extra,/キス|初デート|恋人として|告白しよう|色気/);
+  }
+  for(const x of events.additions.situation){
+    const {tag,prior}=events.encounterInfo.get(x);
+    if(tag==="past"||tag==="known"||tag==="couple"||prior)
+      assert.ok(bonds.clashes({...s.draft,relationship:"初対面",situation:x}),x);
+    if(tag==="past")assert.ok(bonds.clashes({...s.draft,relationship:"知り合ったばかりの二人",situation:x}),x);
+  }
 });

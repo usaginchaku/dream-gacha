@@ -104,12 +104,26 @@ function revisedLabel(k,x){
   const changes=wordingChanges[k];
   return Object.hasOwn(changes,x)?changes[x]:x;
 }
-function stockPools(){
+function previousPools(){
   const p=copy(SEED.pools);
   p.extra=unique([...p.extra,...Object.keys(openIdeas)]);
   p.relationship.push(...newRelations.map(x=>x===oldMeeting?meetingCrush:x),...extraBonds);
   for(const k of Object.keys(wordingChanges))p[k]=p[k].map(x=>revisedLabel(k,x));
   return p;
+}
+function stockPools(){
+  const p=previousPools();
+  for(const k of Object.keys(additions))p[k].push(...additions[k]);
+  return p;
+}
+function upgradeEncounters(s){
+  if(s.encounterRevision)return;
+  const prev=previousPools();
+  for(const k of Object.keys(additions)){
+    if(s.pools[k].length===prev[k].length&&prev[k].every((x,i)=>s.pools[k][i]===x))
+      s.pools[k].push(...additions[k]);
+  }
+  s.encounterRevision=1;
 }
 // Reusable levels: pre-industrial, rail, analogue, mobile, networked.
 // Unknown settings allow adaptation without inventing a canon date.
@@ -134,17 +148,87 @@ function fits(x,w,c){
   if(school.test(x)&&level===0&&!/忍たま|風花雪月/.test(c.work))return false;
   return !facilities.some(([min,re])=>level<min&&re.test(x));
 }
+// The stage overrides the source work. An edited stage has no inferred era.
+function stockSetting(s){
+  if(!s.stage)return "";
+  const t=stageOf(s);
+  return t&&SEED.stages.some(x=>x.id===t.id&&x.body===t.body&&x.worldMode===s.world&&t.worldMode===s.world)
+    ?t.id.slice("builtin-stage-".length):"custom";
+}
+function fitsScene(s,x,c,setting=stockSetting(s)){
+  if(!fits(x,s.world,c))return false;
+  if(setting==="taisho-romance")return !facilities.some(([min,re])=>min>1&&re.test(x));
+  return true;
+}
+const japanWorks=new Set(["ヒカルの碁","名探偵コナン","幽☆遊☆白書","忍たま乱太郎","鬼太郎誕生 ゲゲゲの謎","ヒプノシスマイク -Division Rap Battle-"]);
+const fantasyWorks=new Set(["原神","ファイアーエムブレム 風花雪月","ディズニー ツイステッドワンダーランド"]);
+function region(s,c,setting){
+  if(setting==="custom")return "";
+  if(s.world==="modern"||setting==="taisho-romance"||setting==="ayakashi")return "jp";
+  if(["royal-court","knight-adventure","magic-academy"].includes(setting))return "fantasy";
+  if(s.world!=="canon")return "";
+  if(c?.work==="ジョジョの奇妙な冒険")
+    return ({"1部":"uk","4部":"jp","5部":"it","6部":"us","7部":"us","8部":"jp","9部":"hi"})[c.series]||"";
+  return japanWorks.has(c?.work)?"jp":fantasyWorks.has(c?.work)?"fantasy":"";
+}
+function localTradition(x){
+  const tag=encounterInfo.get(x)?.tag;
+  if(tag==="jp"||tag==="it"||tag==="hi")return tag;
+  return /節分|豆まき|初詣|七夕|浴衣|こたつ|除夜の鐘|十五夜|縁側|夏祭り/.test(x)?"jp":"";
+}
+function settingNote(s,c,d){
+  if(s.world==="unrestricted"&&!s.stage)return "";
+  const place=region(s,c,stockSetting(s));
+  if(![d.situation,d.sub,d.extra].some(x=>localTradition(x)&&localTradition(x)!==place))return "";
+  return "土地や時代に馴染まない風習は、現地の常識と決めつけない。人物の来歴や誘いなど、その場で行う自然な理由があれば生かす。無理があれば、二人の行動と感情のきっかけを保って土地に合う行事に読み替える。明示された舞台や個別指定を優先する。";
+}
+function sceneWeight(x,rel,setting,place){
+  const tag=encounterInfo.get(x)?.tag,local=localTradition(x);
+  let w=1;
+  if(local&&place)w*=local===place ? 2 : (place==="hi"&&local==="jp" ? .35 : .12);
+  if((setting==="seaside-summer"||place==="hi")&&/冬至|大雪|雪道|初雪|雪かき|雪解け|こたつ|冬の|白い息/.test(x))w*=.08;
+  if(setting==="seaside-summer"&&tag==="summer")w*=2;
+  if(["royal-court","knight-adventure","magic-academy","ayakashi"].includes(setting)&&modern.test(x))w*=.1;
+  if(tag==="couple"&&!together.test(rel))w*=.2;
+  if(tag==="work"&&(setting==="office"||/仕事|同僚|上司|部下|取引先|師弟/.test(rel)))w*=2;
+  if(tag==="past"&&/腐れ縁|幼なじみ|長年|昔から/.test(rel))w*=3;
+  if(tag==="known"&&/友人|親友|相棒|友情/.test(rel))w*=2;
+  if(tag==="rival"&&/好敵手|敵同士|ライバル|犬猿/.test(rel))w*=2;
+  if(tag==="hero"&&/夢主側の片想い|夢主だけ恋心/.test(rel)||
+     tag==="cast"&&/キャラ側の片想い|キャラだけ恋心/.test(rel))w*=3;
+  if(tag==="strange"&&place!=="fantasy"&&!/奇妙|因縁|運命/.test(rel))w*=.45;
+  return w;
+}
+const friendship="恋愛には発展しない友情";
+const requiresDating=x=>encounterInfo.get(x)?.tag==="couple"||/恋人になって|恋人と会い|恋人と久しぶり/.test(x);
+function encounterClash(rel,x,mood="",extra=""){
+  const info=encounterInfo.get(x),tag=info?.tag;
+  if(starts.test(rel)&&(tag==="known"||tag==="past"||tag==="hero"||tag==="cast"||info?.prior||
+    /会えなかった|数日ぶり|贈ったプレゼント|待ち合わせ|迎えに来|電話をかける|深夜に電話|同じベッド|記念日|髪型を変え|見送りの|誕生日をキャラが覚えて|借りた服/.test(x)))return true;
+  if(starts.test(x)&&/かつての相棒|昔なじみ|約束の期限|謝罪を待って|友人|腐れ縁|別れを知って|二人の別れ/.test(rel))return true;
+  if(tag==="past"&&/数か月|知り合ったばかり|名前しか|顔見知り/.test(rel))return true;
+  if(requiresDating(x)&&/初対面|初めて会う|片想い|恋人未満|付き合う直前|復縁|元恋人|偽装恋人|まだ恋心はない|無自覚|だけ恋心|脈がない|返事|保留|知り合ったばかり|顔見知り/.test(rel))return true;
+  if(/夢主側の片想い/.test(rel)&&tag==="cast"||/キャラ側の片想い/.test(rel)&&tag==="hero")return true;
+  if(starts.test(rel+x)&&/小さな習慣|普段の口癖|何度もぶり返す|気心の知れた|気軽に話せる|会えた嬉しさ/.test(extra+mood))return true;
+  if((tag==="hero"||tag==="cast")&&/まだ恋心はない/.test(rel))return true;
+  if(rel.includes(friendship)&&(
+    tag==="hero"||tag==="cast"||info?.categoryName==="恋人・デート"||requiresDating(x)||
+    /初デート|告白しよう|告白された直後|付き合うことになった|本気の「好き」|惹かれ合う/.test(x)||
+    /キス|欲情|前戯|押し倒|告白|好きとは|ときめ|色気|独占欲|嫉妬|好意に確信|相手の好意|壁ドン|甘く危険/.test(mood+extra)))return true;
+  return false;
+}
 const scale=x=>/事件|命を懸け|命懸け|絶体絶命|救出|戦い|決戦|戦闘|謎を|別離|頭脳戦|襲撃|追跡/.test(x)?3:/喧嘩|看病|告白|嫉妬|秘密|再会|仲直り/.test(x)?2:1;
 const themes=[/雨|傘|夕立/,/冬|雪|寒|手袋/,/夏|暑|花火/,/食事|料理|食べ|飲み|お茶/,/眠|寝|ベッド/,/キス|唇/,/手を|指先|接触|触れ|抱き/,/嫉妬|独占/,/電話|連絡|通話|メッセージ/,/別れ|見送|帰り/,/甘|ときめき/,/切な|寂し|物悲し/,/緊張|緊迫|危険/,/視線|目が|目を/];
 function theme(k,x){
   if(k==="relationship")return axis(x.split(" ＋ ")[0]);
+  if(k==="situation"&&encounterInfo.has(x))return encounterInfo.get(x).categoryName;
   if(k==="extra"&&Object.hasOwn(openIdeas,x))return "おまかせ";
   return themes.find(re=>re.test(x));
 }
 const noTouch=/触れそうで触れない|触れないで|接触なし|接触禁止/;
 const contact=/キス(?!寸前|を我慢|の直前)|手を取る|握り返す|手を繋|手をつな|触れる|触れた|接触を|接触が|抱き(?!しめそう)|密着|撫で|掴|押し倒|手を離|指を絡め|手を添え/;
 function clashes(d){
-  return incompatible(d.relationship,d.situation)||
+  return incompatible(d.relationship,d.situation)||encounterClash(d.relationship,d.situation,d.mood,d.extra)||
     (starts.test(d.relationship+d.situation)&&!/(手紙を交わして|オンラインで仲良く)/.test(d.relationship+d.situation)&&
       /キス|いつもより近い|会えなかった|前に交わした/.test(d.extra))||
     (noTouch.test(d.mood+d.extra)&&contact.test(d.situation+d.extra))||
@@ -167,8 +251,10 @@ function choose(s,k,options,d,out,cast){
   const recent=[s.draft,...s.history.slice(0,5).map(h=>h.draft)];
   const similar=[...out,...recent.slice(0,3)].map(p=>theme(k,p[k]));
   const scene=scale(d.situation);
+  const setting=stockSetting(s),place=region(s,cast.get(d.character),setting);
   return weighted(list,x=>{
     let weight=(k==="character"?cast.get(x)?.favorite:s.prefs?.[k]?.[x]==="fav")?3:1;
+    if(k==="situation")weight*=sceneWeight(x,d.relationship,setting,place);
     if(recent.some(p=>p[k]===x))weight*=.18;
     const tag=theme(k,x);
     if(tag&&similar.includes(tag))weight*=.38;
