@@ -116,7 +116,7 @@ function bondOptions(s,list){
   if(!options.length&&!bondConflict(pins))options.push(bondText(pins));
   return unique(options);
 }
-function bondTimeline(text){
+function bondTimeline(text,previous){
   const p=bondParts(text);
   if(!p)return "";
   const notes=[];
@@ -125,9 +125,23 @@ function bondTimeline(text){
     else if(p.state)notes.push("直接会うのは今回が初めて。以前から知っていた範囲と、その場で初めて知ることを区別する。");
     else notes.push("二人はこの場で初めて知り合う。出会う前からの恋心や共有の思い出を前提にしない。");
   }else if(p.time?.startsWith("手紙"))notes.push("交流は手紙だけで、今回が初めての対面。");
-  if(p.love===friendship)return "二人の友情を描く。親密さや献身を恋心の伏線にせず、結末まで友人として扱う。";
-  if(p.aware||p.read||p.love)notes.push("物語の冒頭で、誰が誰に惹かれ、自分の恋心にどこまで気づき、相手の気持ちをどう捉えているかを区別する。描写は視点人物が知り得る範囲にとどめる。");
+  if(p.love===friendship){
+    const note="二人の友情を描く。親密さや献身を恋心の伏線にせず、結末まで友人として扱う。";
+    return previous?note:notes.join("")+note;
+  }
+  if(previous){
+    if(p.aware||p.read||p.love)notes.push("物語の冒頭で、誰が誰に惹かれ、自分の恋心にどこまで気づき、相手の気持ちをどう捉えているかを区別する。描写は視点人物が知り得る範囲にとどめる。");
+    if(p.aware?.includes("だけ"))notes.push("自覚していない側にも、まだ恋と気づかない好意がある。");
+    return notes.join("");
+  }
+  // These describe the starting point, not an opening scene or a required ending.
+  if(p.love==="まだ恋心はない")notes.push("物語の始まりには、どちらにも恋心はない。その後の気持ちは、二人が実際に経験することから描く。");
+  else if(p.love==="両片想い")notes.push("互いに惹かれているが、どちらも相手の気持ちを確かめられずにいる。");
+  else if(p.love?.endsWith("側の片想い"))notes.push("物語が始まる時点で恋をしているのは、指定された側だけ。");
   if(p.aware?.includes("だけ"))notes.push("自覚していない側にも、まだ恋と気づかない好意がある。");
+  else if(p.aware==="二人とも恋心に無自覚")notes.push("互いに惹かれているが、二人ともまだその気持ちを恋と捉えていない。");
+  else if(p.aware&&!p.read)notes.push("二人とも自分の恋心は自覚している。相手の気持ちをどこまで察しているかは、それぞれが見聞きしたことをもとに描く。");
+  if(p.read)notes.push("自分の気持ちと、相手の気持ちについての認識を分け、その人が知り得る範囲で言動に反映する。");
   return notes.join("");
 }
 function upgradeBonds(s){

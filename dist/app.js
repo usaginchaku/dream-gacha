@@ -185,6 +185,7 @@ function menu(){
     entry("notes","キャラカルテ",nameOf(findChar(s)),"file")));
 }
 function conflict(){
+  if(loveWordsClash(s.draft))return "「好き」と言葉にするシチュエーションと、好意を言葉にしない追加条件が重なっています。変更するか、そのまま使えます。";
   return !fitsScene(s,s.draft.situation,findChar(s))||!fitsScene(s,s.draft.sub,findChar(s))?"世界観とシチュエーションが合わない可能性があります。変更するか、そのまま使えます。":clashes(s.draft)?"関係性とシチュエーションの組み合わせをご確認ください。":"";
 }
 function modal(title,html,buttons="",back=null){

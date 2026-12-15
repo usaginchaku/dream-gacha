@@ -70,6 +70,11 @@ function draw(s,only=null,count=1){
     if(k==="relationship")available[k]=bondOptions(s,available[k]);
     if(!available[k].length)throw Error(labels[k]+"の候補がありません。絞り込みや候補を確認してください");
   }
+  // Avoid committing to a spoken reply when every available extra rules it out.
+  if(available.situation&&available.extra?.every(x=>unspokenLove.has(x))){
+    available.situation=available.situation.filter(x=>x!==spokenLove);
+    if(!available.situation.length)throw Error("シチュエーションに合う追加条件がありません。固定や絞り込みを確認してください");
+  }
   const out=[];
   for(let i=0;i<count;i++){
     const d=copy(s.draft),pools={};
@@ -399,11 +404,12 @@ function compose(s){
   if(!c)throw Error("キャラを選択してください");
   const chunks=[];
   function add(title,x){if(x?.trim())chunks.push("【"+title+"】\n"+x.trim())}
+  const template=s.base.trim(),previous=previousBases.get(template);
   add("キャラ",c.name);
   add("作品",c.work);add("部・シリーズ",canonLabel(c.series));
   add("身長",promptHeight(c));
   const f=recipe(s);
-  addFormat(f,add);
+  addFormat(f,add,previous);
   add("世界観",w.label+"　"+w.prompt);
   if(stage){
     const stockStage=SEED.stages.find(t=>t.id===stage.id);
@@ -413,11 +419,10 @@ function compose(s){
   }
   for(const k of fields)add(labels[k],d[k]);
   add("風習と舞台",settingNote(s,c,d));
-  add("関係の推移",timeline(d.relationship,d.situation));
+  add(previous?"関係の推移":"関係性の補足",timeline(d.relationship,d.situation,previous));
   if(Object.hasOwn(openIdeas,d.extra))add("発想の方向",openIdeas[d.extra]);
   add("物語に織り込むひとひねり",d.twist);add("補助シチュ",d.sub);
-  const template=s.base.trim();
-  const profileLabel=template===standardBase.trim()||template===standardBase024.trim()?"夢主設定・人物資料":"夢主設定";
+  const profileLabel=template===standardBase.trim()||previous==="0.2.5"||previous==="0.2.4"?"夢主設定・人物資料":"夢主設定";
   add(profileLabel,p.common);
   add("作品別の"+profileLabel+"・"+c.work,p.work);
   for(const n of notesFor(s))add((n.char?"キャラカルテ":"補足設定")+"・"+n.title,n.body);
@@ -633,9 +638,8 @@ function validate(s){
   if(s.promptRevision!==promptRevision){
     // A different shipped text on a versioned install can be an intentional rollback.
     // Legacy backups have no revision, so match those by text alone.
-    const previous=[["0.2.2",SEED.base],["0.2.3",standardBase023],["0.2.4",standardBase024]];
-    const base=s.base.trim();
-    if(previous.some(([rev,text])=>(s.promptRevision==null||s.promptRevision===rev)&&base===text.trim())){
+    const previous=previousBases.get(s.base.trim());
+    if(previous&&(s.promptRevision==null||s.promptRevision===previous)){
       s.templates.unshift({base:s.base,time:Date.now()});
       s.base=standardBase;
     }
