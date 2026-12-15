@@ -945,3 +945,61 @@ test("3連の候補別に作品別設定を解決し、今回の夢主とプリ�
     assert.equal(snap.profile.common,"21歳。\n旅が好き。\n在学中。");
   }
 });
+
+test("役割が決まっている候補は夢主・キャラと明記し、どちらでも成立する相手は残す",()=>{
+  const s=initial();
+  const {bondGroups,roleExtras,roleTwists}=new Function(source+";return {bondGroups,roleExtras,roleTwists}")();
+  const twists=[...wording.motifs.flatMap(x=>x[1]),...wording.lives,...wording.turns,...wording.frames];
+  for(const x of [...Object.values(s.pools).flat(),...Object.values(bondGroups).flat(),...twists]){
+    assert.doesNotMatch(x,/主人公/);
+    if(/夢主|キャラ/.test(x))assert.doesNotMatch(x.replaceAll("相談相手","相談先"),/相手/,x);
+  }
+  for(const x of ["夢主は以前からキャラに憧れていた","キャラは以前から夢主に憧れていた",
+    "夢主だけがキャラを知っていた","キャラだけが夢主を知っていた"]){
+    assert.ok(bondGroups.state.includes(x));
+    s.draft.relationship="初対面。"+x;
+    assert.ok(candidates(s,"relationship").includes(s.draft.relationship));
+    assert.ok(compose(s).includes("【関係性】\n"+s.draft.relationship+"\n"));
+  }
+  assert.ok(s.pools.relationship.includes("二人とも相手の好意に気づいていない"));
+  assert.ok(s.pools.situation.includes("とっさに相手の手を取る"));
+  const fitsTurn=new Function(source+";return fitsTurn")();
+  assert.equal(fitsTurn(s.draft,"いつもキャラに任せていたことを、今日だけは夢主が自分で決める。"),false);
+  for(const [old,next] of roleExtras){
+    assert.ok(s.pools.extra.includes(next)&&!s.pools.extra.includes(old));
+    assert.equal(wording.category("extra",old),wording.category("extra",next));
+  }
+  for(const [old,next] of roleTwists)assert.ok(twists.includes(next)&&!twists.includes(old));
+  assert.ok(bonds.clashes({...s.draft,relationship:events.friendship,extra:"何気ない気遣いの積み重ねから、夢主がキャラの好意に気づく"}));
+});
+test("旧表記の部分固定・★・お休みを引き継ぎ、自由文と本棚・履歴の原文は保持",()=>{
+  const s=initial();s.wordingRevision=2;
+  const old="初対面。夢主は以前から相手に憧れていた",next="初対面。夢主は以前からキャラに憧れていた";
+  const own=old+"（自作）",extra="キャラが相手の分まで喜んでから我に返る",updated="キャラが夢主の分まで喜んでから我に返る";
+  s.pools.relationship=[old,own,next,"友人同士 ＋ 夢主だけが相手の好意に気づいている"];
+  s.pools.extra=[extra,extra+"！"];
+  s.prefs.relationship={[old]:"fav"};s.prefs.extra={[extra]:"rest"};
+  Object.assign(s.draft,{relationship:old,bondPins:["state"],free:own,extra,twist:"夢主の視線を追った相手が、まるで見当違いの気遣いをする。それが妙に嬉しい。"});
+  s.locks.relationship=true;s.hero=own;
+  const stage=s.stages.find(x=>x.id==="builtin-stage-near-future");
+  stage.body=stage.body.replace("夢主やキャラ","夢主や相手");
+  const custom=s.stages.find(x=>x.id==="builtin-stage-ayakashi");
+  custom.body=custom.body.replace("生贄、キャラ","生贄、相手")+"追記";
+  s.history.push(snapshot(s));s.books.push({id:"book",name:"旧",body:"",prompt:old,snap:snapshot(s)});
+  const original=structuredClone(s);
+  const t=validateImport(structuredClone(s));
+  assert.deepEqual(t.pools.relationship,[next,own,"友人同士 ＋ 夢主だけがキャラの好意に気づいている"]);
+  assert.deepEqual(t.pools.extra,[updated,extra+"！"]);
+  assert.deepEqual(t.prefs.relationship,{[next]:"fav"});assert.deepEqual(t.prefs.extra,{[updated]:"rest"});
+  assert.equal(t.draft.relationship,next);assert.equal(t.draft.extra,updated);
+  assert.deepEqual(t.draft.bondPins,["state"]);assert.ok(t.locks.relationship);
+  assert.equal(t.draft.free,own);assert.equal(t.hero,own);
+  assert.match(t.stages.find(x=>x.id===stage.id).body,/夢主やキャラ/);
+  assert.equal(t.stages.find(x=>x.id===custom.id).body,custom.body);
+  for(const snap of [t.history[0],t.books[0].snap]){
+    restore(t,snap);assert.equal(t.draft.relationship,next);assert.equal(t.draft.extra,updated);
+    assert.match(t.draft.twist,/夢主の視線を追ったキャラ/);
+  }
+  assert.deepEqual(t.history,original.history);assert.deepEqual(t.books,original.books);
+  t.draft.relationship=old;validate(t);assert.equal(t.draft.relationship,old);
+});

@@ -227,7 +227,7 @@ function encounterClash(rel,x,mood="",extra=""){
   if(rel.includes(friendship)&&(
     tag==="hero"||tag==="cast"||info?.categoryName==="恋人・デート"||requiresDating(x)||
     /初デート|告白しよう|告白された直後|付き合うことになった|本気の「好き」|惹かれ合う/.test(x)||
-    /キス|欲情|前戯|押し倒|告白|好きとは|ときめ|色気|独占欲|嫉妬|好意に確信|相手の好意|壁ドン|甘く危険/.test(mood+extra)))return true;
+    /キス|欲情|前戯|押し倒|告白|好きとは|ときめ|色気|独占欲|嫉妬|好意に確信|(?:相手|キャラ)の好意|壁ドン|甘く危険/.test(mood+extra)))return true;
   return false;
 }
 const scale=x=>/事件|命を懸け|命懸け|絶体絶命|救出|戦い|決戦|戦闘|謎を|別離|頭脳戦|襲撃|追跡/.test(x)?3:/喧嘩|看病|告白|嫉妬|秘密|再会|仲直り/.test(x)?2:1;

@@ -5,18 +5,26 @@ const bondLabels={time:"知り合ってから",role:"立場",close:"親しさ",d
 const bondKeys=Object.keys(bondLabels);
 const oldMeeting="初対面 ＋ 主人公だけ恋心を自覚済み";
 const meetingWithCrush=oldMeeting.replace("主人公","夢主");
+// Older selections (including pinned parts) must parse before migration.
+const roleParts=new Map([
+  ["夢主は以前から相手に憧れていた","夢主は以前からキャラに憧れていた"],
+  ["夢主だけが相手を知っていた","夢主だけがキャラを知っていた"],
+  ["夢主だけが相手の好意に気づいている","夢主だけがキャラの好意に気づいている"]
+]);
+const bondPartLabel=x=>roleParts.get(x)??revisedLabel("relationship",x);
 // Compound labels can predate the switch to 夢主. Only touch known bond parts.
-function dreamBond(text){
-  if(!text.includes("主人公")||!bondParts(text))return text;
-  return text.split(/(。| ＋ )/).map(x=>revisedLabel("relationship",x)).join("");
+function dreamBond(text,revision){
+  if(!/主人公|相手/.test(text)||!bondParts(text))return text;
+  const update=revision>=2?x=>roleParts.get(x)??x:bondPartLabel;
+  return text.split(/(。| ＋ )/).map(update).join("");
 }
-const meetingCrush="初対面。夢主は以前から相手に憧れていた";
+const meetingCrush="初対面。夢主は以前からキャラに憧れていた";
 const extraBonds=[
-  "初対面。キャラは以前から夢主に憧れていた","初対面。夢主だけが相手を知っていた",
+  "初対面。キャラは以前から夢主に憧れていた","初対面。夢主だけがキャラを知っていた",
   "初対面。キャラだけが夢主を知っていた","初対面。互いに噂だけは聞いていた",
   "手紙を交わしてきた二人が初めて会う","知り合って数か月","長年の友人",
   "まだ恋心はない","二人とも恋心に無自覚","二人とも自分の恋心に気づいている",
-  "二人とも、自分だけが片想いをしていると思っている","夢主だけが相手の好意に気づいている",
+  "二人とも、自分だけが片想いをしていると思っている","夢主だけがキャラの好意に気づいている",
   "キャラだけが夢主の好意に気づいている","二人とも相手の好意に気づいていない",
   "夢主は脈がないと思っている","キャラは脈がないと思っている",
   "片方だけが相手を親友だと思っている","初対面。その日、夢主は恋に落ちる"
@@ -28,8 +36,8 @@ const bondGroups={
   dating:["恋人同士","友達以上恋人未満","付き合う直前","元恋人","復縁する直前","遠距離恋愛中の恋人","周囲には内緒の恋人","偽装恋人","婚約者","新婚","長年付き合っている恋人","恋人になったばかり"],
   love:["両想いだと周囲にはとっくにバレている二人","好きだと言えないまま何年も経った二人","両片想い","キャラ側の片想い","夢主側の片想い","まだ恋心はない","惹かれ合っている"],
   aware:["キャラだけ恋心を自覚済み","夢主だけ恋心を自覚済み","二人とも恋心に無自覚","二人とも自分の恋心に気づいている"],
-  read:["好意に気づいているが関係を変えずにいる二人","二人とも、自分だけが片想いをしていると思っている","夢主だけが相手の好意に気づいている","キャラだけが夢主の好意に気づいている","二人とも相手の好意に気づいていない","夢主は脈がないと思っている","キャラは脈がないと思っている"],
-  state:["夢主だけがキャラの本当の顔を知っている","季節ごとに同じ場所で会う約束をしている二人","互いの初恋の相手だった二人","運命に引き離され、再び巡り合った二人","未練が残っている","喧嘩中","すれ違い中","仲直り直後","疎遠になっていた","秘密を共有","告白された直後","別れ話を切り出せずにいる","告白して返事を待っている","告白されて返事を保留している","一度振った・振られた後","秘密を共有している二人","かつて対立していた二人","年に一度だけ会う二人","夢主は以前から相手に憧れていた","キャラは以前から夢主に憧れていた","夢主だけが相手を知っていた","キャラだけが夢主を知っていた","互いに噂だけは聞いていた","その日、夢主は恋に落ちる"]
+  read:["好意に気づいているが関係を変えずにいる二人","二人とも、自分だけが片想いをしていると思っている","夢主だけがキャラの好意に気づいている","キャラだけが夢主の好意に気づいている","二人とも相手の好意に気づいていない","夢主は脈がないと思っている","キャラは脈がないと思っている"],
+  state:["夢主だけがキャラの本当の顔を知っている","季節ごとに同じ場所で会う約束をしている二人","互いの初恋の相手だった二人","運命に引き離され、再び巡り合った二人","未練が残っている","喧嘩中","すれ違い中","仲直り直後","疎遠になっていた","秘密を共有","告白された直後","別れ話を切り出せずにいる","告白して返事を待っている","告白されて返事を保留している","一度振った・振られた後","秘密を共有している二人","かつて対立していた二人","年に一度だけ会う二人","夢主は以前からキャラに憧れていた","キャラは以前から夢主に憧れていた","夢主だけがキャラを知っていた","キャラだけが夢主を知っていた","互いに噂だけは聞いていた","その日、夢主は恋に落ちる"]
 };
 for(const [k,list] of Object.entries(encounterBonds))bondGroups[k].push(...list);
 const bondIndex=new Map(bondKeys.flatMap(k=>bondGroups[k].map(x=>[x,k])));
@@ -46,7 +54,7 @@ function bondParts(text){
   const result={};
   if(!text)return result;
   for(const part of (unpackBond.get(text)||text).split(/。| ＋ /)){
-    const k=bondIndex.get(revisedLabel("relationship",part));
+    const k=bondIndex.get(bondPartLabel(part));
     if(!k||result[k])return null;
     result[k]=part;
   }

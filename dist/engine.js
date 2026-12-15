@@ -7,7 +7,7 @@ const unique=a=>[...new Set(a)];
 const id=()=>crypto.randomUUID();
 const defaultFilter=()=>({work:"",series:"",tag:"",favorites:false,min:"",max:"",categories:{}});
 const castRevision=3;
-const wordingRevision=2;
+const wordingRevision=3;
 const legacyHero=SEED.hero.replace("ネームレスの夢主","ネームレス主人公");
 const dreamProfile=text=>text===legacyHero?SEED.hero:text;
 const openingDraft={character:"pack-9c9b4c3a7445ca",relationship:"両片想い",situation:"夕立に降られ、軒先で肩を寄せて雨宿りする",mood:"じれったい",extra:"手や指先の接触を印象的に描く",free:"",sub:""};
@@ -305,13 +305,24 @@ function compose(s){
   if(!inserted)prompt+="\n\n"+conditions;
   return [prompt,assists[s.model]].filter(Boolean).join("\n\n").trim();
 }
+// Match only previously published phrases. Never rewrite arbitrary prose.
+const roleExtras=new Map([
+  ["夢主が相手の気遣いを素直に受け入れる","夢主がキャラの気遣いを素直に受け入れる"],
+  ["何気ない気遣いの積み重ねから、夢主が相手の好意に気づく","何気ない気遣いの積み重ねから、夢主がキャラの好意に気づく"],
+  ["夢主が相手のためにしたことを、自分からは明かさない","夢主がキャラのためにしたことを、自分からは明かさない"],
+  ["キャラが相手の分まで喜んでから我に返る","キャラが夢主の分まで喜んでから我に返る"]
+]);
+function reviseCandidate(k,x,revision){
+  const label=revision?x:revisedLabel(k,x);
+  if(k==="relationship")return dreamBond(label,revision);
+  if(k==="extra")return roleExtras.get(label)??label;
+  return label;
+}
 function reviseDraft(d,revision){
-  if(!revision){
-    for(const k of fields)d[k]=revisedLabel(k,d[k]);
-    if(twistChanges.has(d.twist))d.twist=twistChanges.get(d.twist);
-  }
-  d.relationship=dreamBond(d.relationship);
-  if(d.personal?.common===legacyHero)d.personal={...d.personal,common:SEED.hero};
+  for(const k of fields)d[k]=reviseCandidate(k,d[k],revision);
+  if(!revision&&twistChanges.has(d.twist))d.twist=twistChanges.get(d.twist);
+  if(roleTwists.has(d.twist))d.twist=roleTwists.get(d.twist);
+  if((revision??0)<2&&d.personal?.common===legacyHero)d.personal={...d.personal,common:SEED.hero};
 }
 function reusableDraft(snap){
   const d={...snap.draft};
@@ -320,12 +331,14 @@ function reusableDraft(snap){
 }
 function upgradeWording(s){
   if(s.wordingRevision===wordingRevision)return;
-  if(!s.heroBlocks)s.hero=dreamProfile(s.hero);
-  for(const k of s.wordingRevision?["relationship"]:fields){
-    const update=x=>{
-      const label=s.wordingRevision?x:revisedLabel(k,x);
-      return k==="relationship"?dreamBond(label):label;
-    };
+  if((s.wordingRevision??0)<2&&!s.heroBlocks)s.hero=dreamProfile(s.hero);
+  for(const stage of s.stages){
+    const stock=SEED.stages.find(t=>t.id===stage.id);
+    if(stock&&stage.body===stock.body.replace("夢主やキャラを指定なく","夢主や相手を指定なく")
+      .replace("生贄、キャラの所有物","生贄、相手の所有物"))stage.body=stock.body;
+  }
+  for(const k of s.wordingRevision?["relationship","extra"]:fields){
+    const update=x=>reviseCandidate(k,x,s.wordingRevision);
     s.pools[k]=unique(s.pools[k].map(update));
     const prefs=s.prefs[k];
     if(!prefs)continue;
@@ -362,7 +375,7 @@ function restore(s,snap){
   if(snap.format&&JSON.stringify(snap.format)!==JSON.stringify(recipe(s)))d.recipe=copy(snap.format);
   if(snap.profile){
     const profile=copy(snap.profile);
-    if(snap.wordingRevision!==wordingRevision)profile.common=dreamProfile(profile.common);
+    if((snap.wordingRevision??0)<2)profile.common=dreamProfile(profile.common);
     if(JSON.stringify(profiles(s))!==JSON.stringify(profile))d.personal=profile;
   }
 }

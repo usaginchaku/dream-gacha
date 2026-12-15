@@ -820,7 +820,7 @@ function profile(standard=false,selected=findChar(s).work){
 }
 function extra(){
   modal("今回だけの追加指定",area("sub","補助シチュ",s.draft.sub,2,"帰り道、雨が上がったあとにもう一場面。")+
-    area("free","AIへのリクエスト",s.draft.free,6,"例　相手視点で。最後まで告白はしないでほしい。")+
+    area("free","AIへのリクエスト",s.draft.free,6,"例　キャラ視点で。最後まで告白はしないでほしい。")+
     hint("引き直しても残ります。不要になったらクリアしてください。"),
     btn("clearExtra","クリア")+main("extraSave","反映する"));
   watchEdits("free","sub");
