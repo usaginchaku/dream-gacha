@@ -3,7 +3,7 @@
 const {readFileSync}=require("node:fs");
 const assert=require("node:assert/strict");
 const {test}=require("node:test");
-const source=["cast","seed","story","bonds","engine","twists","app"].map(k=>
+const source=["cast","seed","encounters","story","bonds","engine","twists","app"].map(k=>
   readFileSync(__dirname+"/../dist/"+k+".js","utf8")).join("\n");
 const decode=x=>x.replace(/&#(\d+);/g,(_,n)=>String.fromCharCode(+n));
 function fixture(confirm=()=>true){
@@ -178,4 +178,22 @@ test("共通からコピーは夢主本文のみ。キャンセル・編集・�
   assert.equal(f.compose().split("共通の一行目\n身長165cm").length,2);
   assert.doesNotMatch(f.compose(),/新しい共通設定|作品別のみ/);
   s.hero="";await f.act("editPersona");assert.doesNotMatch(f.field("body").innerHTML,/共通からコピー/);
+});
+
+test("好意のカテゴリーを指定して3連・引き直し・候補一覧・確認へ進む",async()=>{
+  const f=fixture(),s=f.state(),a=f.act;
+  await a("filters");
+  assert.match(f.field("situation").innerHTML,/夢主からの好意/);
+  f.set("situation","夢主からの好意");
+  await a("setFilters");await a("three");
+  assert.equal(f.context().list.length,3);
+  await a("useChoice","0");
+  const old=s.draft.situation;
+  await a("reroll","situation");assert.notEqual(s.draft.situation,old);
+  await a("pick","situation");
+  assert.equal(f.context().cat,"夢主からの好意");
+  assert.equal(f.field("list").innerHTML.match(/class="listrow"/g).length,12);
+  assert.ok(f.field("list").innerHTML.includes(s.draft.situation));
+  await a("useText",old);await a("prompt");
+  assert.ok(f.compose().includes(old));
 });
