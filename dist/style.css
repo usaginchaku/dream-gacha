@@ -203,3 +203,10 @@ main button{min-height:44px}
 .bondRow{display:grid;grid-template-columns:minmax(0,1fr) 42px 42px;align-items:center;gap:3px}
 .bondRow label{grid-column:1/-1;margin:8px 0 0}
 .bondRow select{padding:8px 27px 8px 8px}
+.profileText{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8}
+#profilePreview,#editChanges,#commonEditor{margin:12px 0}
+#commonEditor .box,#changes .box{min-width:0}
+#commonEditor .flex{margin-bottom:0}
+#commonEditor label:first-child{margin-top:0}
+#bioLabel:not(:empty){margin-top:12px;color:var(--gold)}
+#independent button,#commonEditor button{min-height:42px;white-space:normal}

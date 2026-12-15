@@ -10,7 +10,11 @@ function fixture(confirm=()=>true){
   const elements=new Map(),messages=[],files=[],copies=[];
   const noop=()=>{};
   function make(key){
-    const el={value:"",style:{},classList:{add:noop,remove:noop,toggle:noop},addEventListener:noop,
+    const el={value:"",style:{},classList:{add:noop,remove:noop,toggle:noop},
+      addEventListener(type,handler){
+        const previous=this["on"+type];
+        this["on"+type]=event=>{previous?.(event);handler(event)};
+      },
       focus:noop,closest:()=>({}),setAttribute:noop,setSelectionRange:noop,querySelectorAll:()=>[],
       validity:{},showModal(){this.open=true},close(){this.open=false},
       set innerHTML(html){
@@ -21,11 +25,11 @@ function fixture(confirm=()=>true){
           const items=[...html.matchAll(/<option value="([^"]*)"([^>]*)>/g)];
           this.value=decode((items.find(m=>m[2].includes("selected"))||items[0])?.[1]||"");
         }
-        for(const [,tag,attrs,id,content] of html.matchAll(/<(input|select|textarea|div|p|small)\b([^>]*?\bid="([^"]+)"[^>]*)>([^<]*)/g)){
+        for(const [,tag,attrs,id,content] of html.matchAll(/<(input|select|textarea|div|p|small|details|summary)\b([^>]*?\bid="([^"]+)"[^>]*)>([^<]*)/g)){
           const field=make("#"+id);controls.add("#"+id);
           field.type=attrs.match(/type="([^"]+)"/)?.[1]||tag;
           field.checked=attrs.includes("checked");
-          field.value=decode(tag==="textarea"?content:attrs.match(/value="([^"]*)"/)?.[1]||"");
+          field.value=decode(tag==="textarea"?content.replace(/^\n/,""):attrs.match(/value="([^"]*)"/)?.[1]||"");
           if(tag==="select")field.innerHTML=html.split('id="'+id+'"')[1].split("</select>")[0];
         }
       },get innerHTML(){return this.html||""}};
@@ -67,6 +71,7 @@ test("全操作の呼び出し・画面遷移・変更の反映",async()=>{
   assert.equal(el("modalTitle").textContent,"夢主設定");
   await a("editPersona");await assert.rejects(a("savePersona"),/名前と設定/);
   await a("copyCommon");assert.equal(el("bio").value,s.hero);
+  await a("compareCommon");assert.equal(el("profileMode").value,"inherit");set("profileMode","standalone");
   set("nickname","旅人");set("bio","南の島で暮らす");await a("savePersona");
   const id=s.personas[0].id;
   await a("useDefault",id);assert.match(compose(),/南の島/);
@@ -76,7 +81,7 @@ test("全操作の呼び出し・画面遷移・変更の反映",async()=>{
   set("auto",true);await assert.rejects(a("savePersona"),/自動適用/);
   set("work","刀剣乱舞ONLINE");set("bio","自動適用テスト");await a("savePersona");
   assert.match(compose(),/自動適用テスト/);
-  await a("standard");set("common","共通設定");await a("profileSave");
+  await a("standard");await a("changeBlock","expand:0");set("common","共通設定");await a("profileSave");
   await a("profile");set("once",id);await a("profileSave");assert.match(compose(),/北の島/);
   await a("profile");await a("profileReset");assert.match(compose(),/自動適用テスト/);
   await a("presets");await a("editPreset");set("persona",id);set("voice","文学的");await a("savePreset");
@@ -196,4 +201,76 @@ test("好意のカテゴリーを指定して3連・引き直し・候補一覧�
   assert.ok(f.field("list").innerHTML.includes(s.draft.situation));
   await a("useText",old);await a("prompt");
   assert.ok(f.compose().includes(old));
+});
+
+test("共通項目を分割・並べ替え、差分と作品別のプレビュー、複製、今回のみ、独立に戻す",async()=>{
+  const f=fixture(),{act,set,field,state}=f,s=state();
+  await act("standard");set("common","27歳\n旅が好き\n香水");
+  set("personal","作品別");await act("changeBlock","split:0");
+  set("heading0","年齢");await act("changeBlock","add");
+  set("common3","読書");await act("changeBlock","up:3");await act("changeBlock","down:2");
+  await act("changeBlock","remove:3");await act("profileSave");
+  assert.equal(s.heroBlocks.length,3);
+  await act("editPersona");set("nickname","別世界");
+  set("profileMode","inherit");set("includeWork",true);
+  set("action0","replace");set("changed0","");
+  await assert.rejects(act("savePersona"),/使用しない/);
+  set("changed0","21歳");set("action2","exclude");
+  assert.equal(field("previewText").textContent,"21歳\n旅が好き\n\n作品別");
+  await act("savePersona");const id=s.personas[0].id;
+  await act("useDefault",id);
+  assert.match(f.compose(),/21歳\n旅が好き/);assert.doesNotMatch(f.compose(),/27歳|香水/);
+  await act("standard");
+  await assert.rejects(act("changeBlock","remove:0"),/別世界/);
+  await assert.rejects(act("changeBlock","split:2"),/別世界/);
+  set("common1","花が好き");await act("changeBlock","up:1");await act("profileSave");
+  assert.match(f.compose(),/花が好き\n21歳/);
+  await act("profile");set("once",id);
+  assert.equal(field("common").value,"花が好き\n21歳");
+  assert.equal(field("personal").value,"作品別");
+  await act("profileSave");s.heroBlocks[0].body="新しい共通";
+  assert.match(f.compose(),/花が好き/);await act("profileReset");assert.match(f.compose(),/新しい共通/);
+  await act("editPersona",id);await act("clonePersona",id);await act("savePersona");
+  assert.deepEqual(s.personas[0].overrides,s.personas[1].overrides);
+  assert.notEqual(s.personas[0].id,s.personas[1].id);
+  await act("editPersona",id);set("profileMode","standalone");
+  assert.equal(field("bio").value,"新しい共通\n21歳\n\n作品別");
+  await act("savePersona",id);
+  assert.equal(s.personas[0].overrides,undefined);
+  s.heroBlocks[0].body="別の内容";assert.match(f.compose(),/新しい共通/);
+});
+test("比較のキャンセルと保存失敗はいずれも共通の分割と差分を確定しない",async()=>{
+  const f=fixture(),{act,set,field}=f,s=f.state();
+  s.hero="共通名\n趣味\n癖";
+  await act("editPersona");set("nickname","海外");set("bio","別名\n出身地\n趣味\n癖");
+  await act("savePersona");
+  const before=structuredClone(s),id=s.personas[0].id;
+  await act("editPersona",id);await act("compareCommon");
+  assert.equal(field("previewText").textContent,s.personas[0].body);
+  await act("back");assert.deepEqual(s,before);
+  await act("editPersona",id);await act("compareCommon");
+  f.failSave();await assert.rejects(act("savePersona",id),/保存失敗/);
+  assert.deepEqual(s,before);assert.equal(field("changed0").value,"別名\n出身地");
+  assert.equal(field("dialog").inert,false);
+});
+test("共通の保存失敗時にも編集内容を維持し、他の作品の入力を失わない",async()=>{
+  const f=fixture(),{act,set,field}=f,s=f.state(),before=structuredClone(s);
+  await act("standard");const current=field("work").value;
+  set("common","執筆中\n別の行");set("personal","作品1");set("work","別作品");set("personal","作品2");
+  await act("changeBlock","split:0");set("work",current);
+  assert.equal(field("personal").value,"作品1");
+  f.failSave();await assert.rejects(act("profileSave"),/保存失敗/);
+  assert.equal(field("common1").value,"別の行");assert.deepEqual(s,before);
+});
+test("追記と作品別をその場で確認し、今回の設定の保存失敗時に入力を失わない",async()=>{
+  const f=fixture(),{act,set,field}=f,s=f.state();
+  s.hero="共通の本文";
+  await act("editPersona");set("nickname","追記");set("profileMode","inherit");
+  set("bio","追加の設定");set("auto",true);set("work","刀剣乱舞ONLINE");
+  s.byWork["刀剣乱舞ONLINE"]="作品固有の設定";set("includeWork",true);
+  assert.equal(field("previewText").textContent,"共通の本文\n追加の設定\n\n作品固有の設定");
+  set("includeWork",false);await act("savePersona");
+  await act("profile");set("once",s.personas[0].id);set("common","一時的な編集");
+  f.failSave();await assert.rejects(act("profileSave"),/保存失敗/);
+  assert.equal(s.draft.personal,undefined);assert.equal(field("common").value,"一時的な編集");
 });

@@ -41,7 +41,7 @@ const entry=(a,t,sub,i="",v="")=>'<button class="entry" data-act="'+a+'" data-id
 function area(key,t,x="",r=3,ph="",action=""){
   const label='<label for="'+key+'">'+esc(t)+'</label>';
   const heading=action?'<div class="flex spread">'+label+action+'</div>':label;
-  return heading+'<textarea rows="'+r+'" id="'+key+'" placeholder="'+esc(ph)+'">'+esc(x)+'</textarea>';
+  return heading+'<textarea rows="'+r+'" id="'+key+'" placeholder="'+esc(ph)+'">'+(String(x).startsWith("\n")?"\n":"")+esc(x)+'</textarea>';
 }
 const input=(key,t,val="",ph="",type="text")=>(t?'<label for="'+key+'">'+esc(t)+'</label>':'')+'<input id="'+key+'" type="'+type+'" value="'+esc(val)+'" placeholder="'+esc(ph)+'" aria-label="'+esc(t||ph)+'">';
 const opts=(pairs,x)=>pairs.map(([v,t])=>'<option value="'+esc(v)+'" '+(v===x?"selected":"")+'>'+esc(t)+'</option>').join("");
@@ -559,24 +559,197 @@ Object.assign(actions,{
   }
 });
 
+async function saveProfiles(data){
+  validateProfiles(data,()=>{throw Error("夢主設定の項目と差分をご確認ください")});
+  await persistReplacement(data);
+  Object.assign(s,data);
+  if(data.heroBlocks)delete s.hero;
+  render();
+}
+function commonEditor(){
+  const blocks=context.blocks,host=$("#commonEditor");
+  const simple=blocks.length===1&&!blocks[0].title&&!context.expanded;
+  host.innerHTML=blocks.map((b,i)=>{
+    const field=area(i?"common"+i:"common",simple?"共通の夢主設定":"本文",b.body,simple?7:3);
+    const control=(op,t)=>btn("changeBlock",t,"","chip",op+":"+i);
+    const buttons=(simple?control("expand","見出しをつける"):"")+control("split","改行で分ける")+
+      (i?control("up","↑ 上へ"):"")+(i<blocks.length-1?control("down","↓ 下へ"):"")+
+      (blocks.length>1?control("remove","削除"):"");
+    return '<div class="'+(simple?"":"box")+'">'+(simple?"":input("heading"+i,"項目 "+(i+1)+" の見出し（任意）",b.title,"例　年齢"))+
+      field+'<div class="flex">'+buttons+'</div></div>';
+  }).join("")+btn("changeBlock","項目を追加","plus","chip","add");
+}
+function readBlocks(){
+  return context.blocks.map((b,i)=>({...b,title:$("#heading"+i)?.value.trim()??b.title,body:$(i?"#common"+i:"#common").value}));
+}
+function changeBlock(v){
+  const [op,n]=v.split(":"),i=Number(n),list=readBlocks(),block=list[i];
+  let focus=i;
+  if(op==="remove"||op==="split"){
+    const used=blockUsers(s,block.id);
+    if(used.length)throw Error(used.map(p=>p.name).join("、")+" で変更・除外中です。先に「引き継ぐ」に戻してください");
+  }
+  if(op==="expand")context.expanded=true;
+  if(op==="add")focus=list.push({id:id(),title:"",body:""})-1;
+  if(op==="remove"){
+    if(list.length===1||!confirm("共通の項目を削除しますか？ 引き継ぎ中のプロフィールからも外れます。"))return;
+    list.splice(i,1);focus=Math.min(i,list.length-1);
+  }
+  if(op==="split"){
+    const parts=splitBlock(block);
+    if(parts.length<2)throw Error("分けたい位置に改行を入れてください");
+    list.splice(i,1,...parts);
+  }
+  if(op==="up"||op==="down"){
+    focus=i+(op==="up"?-1:1);
+    list.splice(focus,0,...list.splice(i,1));
+  }
+  context.blocks=list;
+  commonEditor();
+  ($("#heading"+focus)||$("#common")).focus();
+}
+function standardProfile(selected){
+  modal("標準の夢主設定",hint("共通のまま使う部分はまとめて書けます。年齢など、別の設定にしたい部分だけ分けてください。")+
+    '<div id="commonEditor" class="stack"></div><details><summary>作品別の設定</summary>'+
+    select("work","作品",pairs(works()),selected)+area("personal","作品別の設定",s.byWork[selected]||"",4)+"</details>",
+    main("profileSave","保存する"),personas);
+  context.blocks=commonBlocks(s);
+  context.byWork={...s.byWork};
+  context.selected=selected;
+  commonEditor();
+  context.dirty=()=>JSON.stringify(readBlocks())!==JSON.stringify(commonBlocks(s))||
+    Object.entries({...context.byWork,[context.selected]:$("#personal").value}).some(([key,text])=>text!==(s.byWork[key]||""));
+  $("#work").onchange=()=>{
+    context.byWork[context.selected]=$("#personal").value;
+    context.selected=val("work");
+    $("#personal").value=context.byWork[context.selected]||"";
+  };
+}
+function previewText(p){
+  return [p.common,p.work].filter(x=>x?.trim()).join("\n\n")||"夢主設定の指定なし";
+}
+function profileMode(p){
+  if(p.mode!=="inherit")return "独立";
+  const count=Object.keys(p.overrides).length;
+  return "共通を継承"+(count?"・変更/除外 "+count+"件":"")+(p.includeWork?"・作品別あり":"");
+}
 function personas(){
   const row=(v,title,sub)=>'<div class="listrow">'+ib("useDefault","標準に設定","star",v,s.defaultPersona===v)+
     entry(v?"editPersona":"standard",title,sub,"",v)+'</div>';
   modal("夢主設定",hint("★ 標準　／　部別設定や夢主の紐付けがあるとキャラ → 部 → 作品の順。それ以外は条件数の多い順。")+
-    row("","共通・作品別","作品ごとの設定を加算")+
-    s.personas.map(p=>row(p.id,p.name,p.auto?"自動 ／ "+scopeLabel(p):"")).join(""),
+    row("","共通・作品別","共通 "+commonBlocks(s).length+"項目 ＋ 作品別設定")+
+    s.personas.map(p=>row(p.id,p.name,profileMode(p)+(p.auto?" ／ 自動・"+scopeLabel(p):""))).join(""),
     main("editPersona","プロフィールを追加","plus"),settings);
 }
 function editPersona(v,duplicate=false){
-  const p=s.personas.find(p=>p.id===v)||{};
+  const p=s.personas.find(x=>x.id===v)||{};
   const key=duplicate?"":v;
+  const common=profileText(commonBlocks(s));
   modal("プロフィール",input("nickname","プロフィール名",(p.name||"")+(duplicate?"のコピー":""))+
-    area("bio","夢主設定",p.body,7,"名前・年齢・性別・身長・口調・経歴など自由に",
-      s.hero.trim()?btn("copyCommon","共通からコピー","copy","chip"):"")+
+    select("profileMode","夢主設定",[["standalone","このプロフィールだけを使う"],["inherit","共通設定を引き継ぐ"]],p.mode)+
+    '<div id="independent">'+(common.trim()?'<div class="flex">'+btn("copyCommon","共通からコピー","copy","chip")+
+      btn("compareCommon","共通と比較して引き継ぐ","","chip")+'</div>':"")+'</div>'+
+    '<div id="inheritance"><p id="compareNotice" class="warning"></p><details id="editChanges"><summary id="changeSummary">共通設定の変更・除外</summary>'+
+    '<div class="stack" id="changes"></div></details>'+check("includeWork","作品別設定も使う",p.includeWork)+'</div>'+
+    '<div id="bioLabel"></div>'+area("bio","本文",p.body,6,"名前・年齢・性格・経歴など自由に")+
+    '<details id="profilePreview"><summary>適用後の夢主設定を見る</summary><p id="previewInfo" class="hint"></p><div id="previewText" class="profileText"></div></details>'+
     scopeForm({...p,auto:!duplicate&&p.auto}),
     (key?btn("removePersona","削除","trash","danger",key)+btn("clonePersona","複製","copy","border",key):"")+main("savePersona","保存","check",key),personas);
   bindScope(p);
-  watchEdits("nickname","bio",...scopeInputs);
+  context.blocks=commonBlocks(s);
+  context.mode=p.mode||"standalone";
+  bindOverrides(p.overrides||{});
+  $("#profileMode").onchange=switchProfileMode;
+  for(const key of ["bio","includeWork","work","series","auto","char"]){
+    $("#"+key).addEventListener(key==="bio"?"input":"change",updatePreview);
+  }
+  updatePreview();
+  watchEdits("nickname","bio","profileMode","includeWork",...scopeInputs);
+  const dirty=context.dirty,initialEdits=JSON.stringify(readOverrides());
+  context.dirty=()=>dirty()||!!context.comparison||JSON.stringify(readOverrides())!==initialEdits;
+}
+function bindOverrides(edits){
+  $("#changes").innerHTML=context.blocks.map((b,i)=>{
+    const edit=edits[b.id];
+    return '<div class="box"><small class="profileText">'+esc(b.body||"（空欄）")+'</small>'+
+      select("action"+i,b.title||"項目 "+(i+1),[["","引き継ぐ"],["replace","変更する"],["exclude","使用しない"]],edit?.action)+
+      '<div id="replacement'+i+'">'+area("changed"+i,"変更後の本文",edit?.body??b.body,3)+'</div></div>';
+  }).join("");
+  context.blocks.forEach((b,i)=>{
+    $("#action"+i).onchange=updatePreview;
+    $("#changed"+i).oninput=updatePreview;
+  });
+}
+function readOverrides(){
+  const changes={};
+  context.blocks.forEach((b,i)=>{
+    const action=val("action"+i);
+    if(action)changes[b.id]=action==="replace"?{action,body:$("#changed"+i).value}:{action};
+  });
+  return changes;
+}
+function personaFields(){
+  const mode=val("profileMode"),body=$("#bio").value;
+  return mode==="inherit"?{mode,body,includeWork:$("#includeWork").checked,overrides:readOverrides()}:{mode,body};
+}
+function previewPersona(item){
+  const work=$("#auto").checked&&(val("work")||s.cast.find(c=>c.id===val("char"))?.work)||findChar(s).work;
+  return {work,profile:resolvePersona(withBlocks(s,context.blocks),item,work)};
+}
+function updatePreview(){
+  const item=personaFields(),inherit=item.mode==="inherit";
+  $("#independent").hidden=inherit;
+  $("#inheritance").hidden=!inherit;
+  $("#bioLabel").textContent=inherit?"共通設定のあとに追加します。空欄でも保存できます。":"";
+  if(inherit){
+    context.blocks.forEach((b,i)=>$("#replacement"+i).hidden=val("action"+i)!=="replace");
+    $("#changeSummary").textContent="共通設定の変更・除外　"+Object.keys(item.overrides).length+"件";
+  }
+  const {work,profile}=previewPersona(item);
+  if(context.comparison)$("#compareNotice").textContent=(profile.common===context.original&&!profile.work?"元の本文と一致しています。":"元の本文から変更があります。")+
+    "変更・除外を確認して保存してください。"+(context.blocks.length!==commonBlocks(s).length?" 保存時に共通設定も改行で分けます。":"");
+  $("#previewInfo").textContent=profileMode(item)+(item.includeWork?" ／ "+work+" で確認":"");
+  $("#previewText").textContent=previewText(profile);
+}
+function switchProfileMode(){
+  const mode=val("profileMode"),bio=$("#bio");
+  if(mode===context.mode)return;
+  if(mode==="standalone"){
+    const item={mode:"inherit",body:bio.value,includeWork:$("#includeWork").checked,overrides:readOverrides()};
+    const {profile}=previewPersona(item);
+    if(!confirm("適用後の全文を独立した本文にしますか？ 保存後は共通の変更が反映されません。")){
+      $("#profileMode").value=context.mode;return;
+    }
+    context.append=bio.value;
+    bio.value=[profile.common,profile.work].filter(Boolean).join("\n\n");
+    context.flattened=bio.value;
+    if(context.comparison){
+      context.blocks=commonBlocks(s);context.comparison=false;
+      $("#compareNotice").textContent="";
+      bindOverrides({});
+      delete context.flattened;
+    }
+  }else if(bio.value===context.flattened){
+    bio.value=context.append;
+  }else if(bio.value.trim()&&!confirm("今の本文を共通設定の末尾に追加します。コピー済みの部分がある場合は、キャンセルして「共通と比較して引き継ぐ」をお使いください。")){
+    $("#profileMode").value=context.mode;return;
+  }
+  context.mode=mode;
+  updatePreview();
+}
+function compareCommon(){
+  const original=$("#bio").value,proposal=comparePersona(s,original);
+  if(!proposal)throw Error("一致する箇所を特定できません。共通の項目を分けるか、手動で変更してください");
+  context.original=original;
+  context.comparison=true;
+  context.blocks=proposal.blocks;
+  context.mode=$("#profileMode").value="inherit";
+  $("#bio").value=proposal.body;
+  $("#includeWork").checked=false;
+  bindOverrides(proposal.overrides);
+  $("#editChanges").open=true;
+  $("#profilePreview").open=true;
+  updatePreview();
 }
 function preference(x,status){
   const k=context.k,map={...s.prefs[k],[x]:status};
@@ -585,12 +758,12 @@ function preference(x,status){
 }
 const cardFields=["基本情報","一人称・二人称・呼称","原作で確認できる特徴","口調・語彙","価値観・判断基準","対人関係・距離感","長所・欠点・弱み","趣味・習慣・生活感","個人的なキャラクター解釈","避けてほしい解釈"];
 Object.assign(actions,{
-  personas,editPersona:v=>editPersona(v),clonePersona:v=>{if(canDismiss())editPersona(v,true)},
+  changeBlock,compareCommon,personas,editPersona:v=>editPersona(v),clonePersona:v=>{if(canDismiss())editPersona(v,true)},
   copyCommon:()=>{
-    const bio=$("#bio");
-    if(bio.value===s.hero)return;
+    const bio=$("#bio"),common=profileText(commonBlocks(s));
+    if(bio.value===common)return;
     if(bio.value.trim()&&!confirm("入力中の夢主設定を共通の内容で置き換えますか？"))return;
-    bio.value=s.hero;
+    bio.value=common;updatePreview();
     bio.scrollTop=0;
   },
   useDefault:v=>{s.defaultPersona=v;commit();personas()},
@@ -603,12 +776,21 @@ Object.assign(actions,{
     commit();personas();
   },
   savePersona:async v=>{
-    const item={id:v||id(),name:val("nickname"),body:val("bio"),...readScope()};
-    if(!item.name||!item.body)throw Error("名前と設定を入力してください");
-    const next=v?s.personas.map(p=>p.id===v?{...p,...item}:p):[...s.personas,item];
-    await persistReplacement({...s,personas:next});
-    s.personas=next;
-    render();personas();
+    const item={id:v||id(),name:val("nickname"),...personaFields(),...readScope()};
+    if(!item.name||item.mode==="standalone"&&!item.body.trim())throw Error(item.mode==="inherit"?"プロフィール名を入力してください":"名前と設定を入力してください");
+    if(Object.values(item.overrides||{}).some(x=>x.action==="replace"&&!x.body.trim()))
+      throw Error("変更後の本文を入力するか「使用しない」を選んでください");
+    if(context.comparison&&(previewPersona(item).profile.common!==context.original||item.includeWork)&&
+       !confirm("比較時から本文が変わりました。現在の内容で保存しますか？"))return;
+    const next=v?s.personas.map(p=>{
+      if(p.id!==v)return p;
+      const {overrides,includeWork,...rest}=p;
+      return {...rest,...item};
+    }):[...s.personas,item];
+    const data=context.comparison?withBlocks(s,context.blocks):{...s};
+    data.personas=next;
+    await saveProfiles(data);
+    personas();
   },
   prefer:x=>preference(x,"fav"),rest:x=>preference(x,"rest"),
   insertCard:()=>{
@@ -619,26 +801,21 @@ Object.assign(actions,{
 });
 
 function profile(standard=false,selected=findChar(s).work){
-  const p=standard?{common:s.hero,work:s.byWork[selected]||""}:profiles(s);
-  modal(standard?"標準の夢主設定":"今回の夢主設定",hint(standard?"共通設定に、選んだキャラの作品別設定が加わります。":"今回の条件だけに適用します。キャラが変わると標準に戻ります。")+
-    (standard?"":select("once","今回のプロフィール",[["","適用中　"+profileLabel()],["base","共通・作品別"],...s.personas.map(p=>[p.id,p.name])]))+
-    area("common",standard?"共通の夢主設定":"夢主設定",p.common,6)+
-    (standard?select("work","作品",pairs(works()),selected):"")+area("personal",standard?"作品別の設定":selected,p.work,4),
-    (standard?"":btn("profileReset","標準に戻す"))+main("profileSave","保存する"),standard?personas:null);
+  if(standard)return standardProfile(selected);
+  const p=profiles(s);
+  modal("今回の夢主設定",hint("適用後の全文を今回だけ固定します。キャラが変わると標準に戻ります。")+
+    select("once","今回のプロフィール",[["","適用中　"+profileLabel()],["base","共通・作品別"],...s.personas.map(p=>[p.id,p.name])])+
+    area("common","夢主設定",p.common,6)+area("personal",selected,p.work,4),
+    btn("profileReset","標準に戻す")+main("profileSave","保存する"));
   watchEdits("common","personal");
-  context.standard=standard;context.byWork={...s.byWork};context.selected=selected;
-  if(!standard)$("#once").onchange=()=>{
+  $("#once").onchange=()=>{
     if(!canDismiss()){$("#once").value=context.once||"";return}
     const v=val("once"),saved=s.personas.find(x=>x.id===v);
     context.once=v;
-    $("#common").value=saved?saved.body:v?s.hero:p.common;
-    $("#personal").value=saved?"":v?s.byWork[selected]||"":p.work;
+    const resolved=v?resolvePersona(s,saved,selected):p;
+    $("#common").value=resolved.common;
+    $("#personal").value=resolved.work;
     watchEdits("common","personal");
-  };
-  if(standard)context.dirty=()=>val("common")!==s.hero.trim()||
-    Object.entries({...context.byWork,[context.selected]:val("personal")}).some(([key,text])=>text!==(s.byWork[key]||""));
-  if(standard)$("#work").onchange=()=>{
-    context.byWork[context.selected]=val("personal");context.selected=val("work");$("#personal").value=context.byWork[context.selected]||"";
   };
 }
 function extra(){
@@ -673,6 +850,8 @@ function promptView(){
   modal("プロンプトを確認",'<div class="line spread"><div class="grow">'+select("model","出力先AI",Object.entries(targets),s.model)+'</div><div class="grow">'+check("wrap","コードブロック",s.wrap)+'</div></div>'+
     '<p class="hint" style="margin:12px 0">'+esc([nameOf(findChar(s)),profileLabel(),recipe(s).age,s.presets.length||s.draft.recipe?presetLabel():"",stageOf(s)?.title||SEED.worlds[s.world].label,"カルテ・補足 "+notesFor(s).length+"件"].filter(Boolean).join("　/　"))+'</p>'+
     (conflict()?'<p class="warning">'+esc(conflict())+'</p>':"")+
+    '<details><summary>適用中の夢主を見る</summary>'+hint("設定から生成した内容です。完成文の手編集は含みません。")+
+      '<div class="profileText">'+esc(previewText(profiles(s)))+'</div></details>'+
     area("result","完成文（直接編集できます）",value,12)+'<div class="flex spread"><small id="length"></small>'+btn("toCondition","今回の条件を見る","down","chip")+btn("rebuild","再生成","roll","chip")+'</div>'+hint("手編集はこの条件の間だけ有効です。残したい文は本棚に保存してください。"),
     btn("save","保存","bookmark")+main("copy","コピー","copy"));
   const count=()=>$("#length").textContent=$("#result").value.length.toLocaleString()+"文字";
@@ -715,9 +894,19 @@ async function clipboard(t){
 Object.assign(actions,{
   profile:()=>profile(),standard:()=>profile(true),
   profileReset:()=>{delete s.draft.personal;finish("標準の夢主に戻しました")},
-  profileSave:()=>{
-    if(context.standard){s.hero=val("common");s.byWork={...context.byWork,[context.selected]:val("personal")};commit();back();message("標準設定を更新しました")}
-    else{s.draft.personal={common:val("common"),work:val("personal"),label:s.personas.find(x=>x.id===val("once"))?.name||"個別設定"};finish("今回の夢主設定を反映しました")}
+  profileSave:async()=>{
+    if(context.blocks){
+      const blocks=readBlocks();
+      const data=withBlocks(s,blocks);
+      data.byWork={...context.byWork,[context.selected]:$("#personal").value};
+      await saveProfiles(data);
+      back();message("標準設定を更新しました");
+    }
+    else{
+      const personal={common:val("common"),work:val("personal"),label:s.personas.find(x=>x.id===val("once"))?.name||"個別設定"};
+      await saveProfiles({...s,draft:{...s.draft,personal}});
+      close();message("今回の夢主設定を反映しました");
+    }
   },
   extra,extraSave:()=>{s.draft.sub=val("sub");s.draft.free=val("free");finish()},
   clearExtra:()=>{$("#sub").value="";$("#free").value=""},
@@ -845,7 +1034,7 @@ function stages(v=""){
 function backup(){
   modal("データ管理",'<h3>バックアップ</h3>'+hint("キャラ・カルテ・条件・履歴・小説を含むデータを書き出します。ファイルの扱いにご注意ください。")+
     '<div class="flex">'+btn("export","全データを書き出す","file")+'</div><h3>データを読み込む</h3>'+
-    hint("この版のバックアップ、または旧版の完全バックアップ v4 に対応。旧版ではキャラ・候補・夢主・固定文・本棚などを取り込みます。旧版の絞り込みや版履歴は引き継ぎません。カルテと補足はオフで取り込むため適用範囲をご確認ください。")+
+    hint("この版のバックアップ（v1・v2）、または旧版の完全バックアップ v4 に対応。旧版ではキャラ・候補・夢主・固定文・本棚などを取り込みます。旧版の絞り込みや版履歴は引き継ぎません。カルテと補足はオフで取り込むため適用範囲をご確認ください。")+
     '<label class="btn" for="file">JSONファイルを選択</label><input hidden type="file" id="file" accept=".json,application/json"><div id="info"></div>',"",settings);
   let selection=0;
   $("#file").onchange=async e=>{
@@ -856,8 +1045,8 @@ function backup(){
       const raw=await file.text();
       if(!dlg.open||e.target!==$("#file")||ticket!==selection)return;
       const data=JSON.parse(raw);
-      const next=data.schema==="yume-gacha.starlit"&&data.version===1?data.data:data.schema==="dream-gacha.full-backup"&&data.version===4?migrate(data.data):null;
-      context.next=validateImport(next);
+      const next=readBackup(data);
+      context.next=next;
       context.next.openingRevision=2;
       $("#info").innerHTML='<p class="warning">現在のデータをキャラ'+next.cast.length+'人、本棚'+next.books.length+'件のデータで置き換えます。必要なら先に書き出してください。</p>';
       $("#actions").innerHTML=main("import","置き換えて読み込む");
@@ -889,7 +1078,7 @@ Object.assign(actions,{
     if(val("stage"))Object.assign(s.stages.find(x=>x.id===t.id),t);else s.stages.push(t);
     if(s.stage===t.id)s.world=t.worldMode;commit();back();message("舞台を保存しました")
   },
-  backup,export:()=>download("yume-gacha-"+new Date().toISOString().slice(0,10)+".json",JSON.stringify({schema:"yume-gacha.starlit",version:1,data:s})),
+  backup,export:()=>download("yume-gacha-"+new Date().toISOString().slice(0,10)+".json",JSON.stringify({schema:"yume-gacha.starlit",version:2,data:s})),
   import:async()=>{const data=context.next;if(!confirm("現在のデータを置き換えますか？"))return;await persistReplacement(data);s=data;edited=null;close();render();message("読み込みました")}
 });
 function twist(skip=[]){
