@@ -182,7 +182,8 @@ function menu(){
     btn("shelf","本棚","book")+btn("manage","キャラ管理","users")+btn("settings","設定","gear")+
     '</div><h3>今回の設定</h3>'+stack(entry("profile","夢主設定",profileLabel(),"user")+
     (s.presets.length||s.draft.recipe?entry("oncePreset","執筆プリセット",presetLabel(),"pen"):"")+
-    entry("notes","キャラカルテ",nameOf(findChar(s)),"file")));
+    entry("notes","キャラカルテ",nameOf(findChar(s)),"file"))+
+    '<p class="hint"><a href="help.html" target="_blank" rel="noopener" class="btn" style="color:inherit;min-height:44px">使い方・よくある質問（別タブ）</a></p>');
 }
 function conflict(){
   return !fitsScene(s,s.draft.situation,findChar(s))||!fitsScene(s,s.draft.sub,findChar(s))?"世界観とシチュエーションが合わない可能性があります。変更するか、そのまま使えます。":clashes(s.draft)?"関係性とシチュエーションの組み合わせをご確認ください。":"";
