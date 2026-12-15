@@ -164,6 +164,7 @@ function resolvePersona(s,p,work){
 function comparePersona(s,body){
   let blocks=commonBlocks(s);
   if(!body.trim()||!profileText(blocks).trim())return null;
+  if(body===profileText(blocks))return {blocks,overrides:{},body:""};
   if(blocks.length===1&&body!==blocks[0].body&&!body.startsWith(blocks[0].body+"\n")&&
      !blockUsers(s,blocks[0].id).length&&blocks[0].body.includes("\n")){
     blocks=splitBlock(blocks[0]);

@@ -474,25 +474,31 @@ Object.assign(actions,{
 const profileLabel=()=>(s.draft.personal?"今回のみ　":"")+(profiles(s).label||"個別設定");
 const scopeLabel=p=>[p.work,canonLabel(p.series),p.char&&(s.cast.find(c=>c.id===p.char)?.name||"未登録キャラ"),
   SEED.worlds[p.world]?.label,s.stages.find(t=>t.id===p.stage)?.title].filter(Boolean).join(" ／ ");
+// Editing a label must not silently change an out-of-scope selection to "all".
+function scopeOptions(list,value,label=value){
+  return value&&!list.some(([v])=>v===value)?[...list,[value,label+"（現在の候補外）"]]:list;
+}
 function scopeForm(p){
   return check("auto","条件が合うときに自動適用",p.auto)+
-    '<div id="conditions">'+select("work","作品",workOptions(),p.work)+
+    '<div id="conditions">'+select("work","作品",scopeOptions(workOptions(),p.work),p.work)+
     '<div id="seriesBox">'+select("series","部・シリーズ",[])+'</div>'+
     '<details '+(p.char||p.world||p.stage?"open":"")+'><summary>キャラ・世界観・舞台で絞る</summary>'+
     select("char","キャラクター",[])+select("personaWorld","世界観",[["","すべて"],...worldOptions()],p.world)+
-    select("stage","舞台",[["","すべて"],...stageOptions().slice(1)],p.stage)+'</details></div>';
+    select("stage","舞台",scopeOptions([["","すべて"],...stageOptions().slice(1)],p.stage),p.stage)+'</details></div>';
 }
 function bindScope(p){
   function chars(selected){
     const work=val("work"),series=val("series");
     const list=s.cast.filter(c=>(!work||c.work===work)&&(!series||c.series===series));
-    $("#char").innerHTML=opts([["","すべて"],...list.map(c=>[c.id,nameOf(c)+" ／ "+workOf(c)])],selected);
+    const choices=[["","すべて"],...list.map(c=>[c.id,nameOf(c)+" ／ "+workOf(c)])];
+    const current=s.cast.find(c=>c.id===selected);
+    $("#char").innerHTML=opts(scopeOptions(choices,selected,current?nameOf(current):"未登録キャラ"),selected);
   }
   function series(selected){
     const work=val("work");
     const list=work?unique(s.cast.filter(c=>c.work===work).map(c=>c.series).filter(Boolean)):[];
-    $("#seriesBox").hidden=!list.length;
-    $("#series").innerHTML=opts([["","すべて"],...canonPairs(list)],selected);
+    $("#seriesBox").hidden=!list.length&&!selected;
+    $("#series").innerHTML=opts(scopeOptions([["","すべて"],...canonPairs(list)],selected),selected);
   }
   $("#work").onchange=()=>{series("");chars("")};
   $("#series").onchange=()=>chars("");
