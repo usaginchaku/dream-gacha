@@ -269,20 +269,25 @@ function storageFixture(){
   const app=readFileSync(__dirname+'/dist/app.js','utf8');
   const storage=app.slice(app.indexOf("let storageReady="),app.indexOf("function commit("));
   const failures=[],writes=[],connections=[];
-  let state;
+  let state,saveToken;
   const indexedDB={open(){
     const request={};
     const db={closed:false,close(){this.closed=true},transaction(name,mode){
       const failure=failures.shift();
       if(this.closed||failure==="closing")throw new DOMException("The database connection is closing.","InvalidStateError");
       const tx={objectStore:()=>({
-        get:()=>({result:structuredClone(state)}),
-        put:data=>{tx.data=data;return {result:"state"}}
+        get:key=>{
+          const request={result:structuredClone(key==="saveToken"?saveToken:state)};
+          if(key==="saveToken")tx.tokenRequest=request;
+          return request;
+        },
+        put:(data,key)=>{if(key==="saveToken")tx.token=data;else tx.data=data;return {result:key}}
       })};
       queueMicrotask(()=>{
         if(failure==="disconnect"){db.onclose();return}
         if(failure){tx.error=new DOMException("write failed",failure);tx.onabort();return}
-        if(mode==="readwrite"){state=tx.data;writes.push(state.wrap)}
+        tx.tokenRequest.onsuccess?.();
+        if(mode==="readwrite"&&tx.data){state=tx.data;saveToken=tx.token;writes.push(state.wrap)}
         tx.oncomplete();
       });
       return tx;
@@ -292,7 +297,7 @@ function storageFixture(){
     return request;
   }};
   const api=new Function("indexedDB",storage+";return {read:()=>transact(),write:storeState,ready:()=>storageReady=true}")(indexedDB);
-  return {...api,failures,writes,connections};
+  return {...api,failures,writes,connections,otherTab:()=>{saveToken=crypto.randomUUID()}};
 }
 test("接続終了後のコードブロック切替を再試行し、本棚を保持して再読込",async()=>{
   const db=storageFixture(),s=initial();
@@ -1047,4 +1052,15 @@ test("改行しない分割は新版のみ。壊れた区切り・未知のバ�
   assert.throws(()=>readBackup({schema,version:4,data:s}));
   s.heroBlocks[1].inline=true;s.profileRevision=5;
   assert.throws(()=>readBackup({schema,version:5,data:s}));
+});
+test("別タブ更新後は古い画面のキューから上書きしない",async()=>{
+  const db=storageFixture(),s=initial();
+  await db.read();db.ready();
+  await db.write(s);
+  db.otherTab();
+  s.wrap=true;
+  const writes=[db.write(s),db.write(s)];
+  await Promise.all(writes.map(w=>assert.rejects(w,/別のタブ/)));
+  assert.deepEqual(db.writes,[false]);
+  assert.equal((await db.read()).wrap,false);
 });

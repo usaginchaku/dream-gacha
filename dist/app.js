@@ -66,6 +66,11 @@ function message(t){
 // A suspended tab can lose its IndexedDB connection. Use one handle per
 // transaction, and never reload old state while retrying a pending write.
 let storageReady=false;
+// Keep the token outside state so old saves need no migration and JSON stays portable.
+let saveToken;
+class StaleSaveError extends Error {
+  constructor(){super("別のタブで更新されました。この画面の変更は未保存です。必要な入力を控えて再読み込みしてください")}
+}
 let writeQueue=Promise.resolve();
 function transactionOnce(data){
   return new Promise((resolve,reject)=>{
@@ -80,8 +85,26 @@ function transactionOnce(data){
         const read=data===undefined;
         const tx=db.transaction("data",read?"readonly":"readwrite");
         const store=tx.objectStore("data");
-        const op=read?store.get("state"):store.put(data,"state");
-        tx.oncomplete=()=>{db.close();resolve(op.result)};
+        // Compare and write in one transaction. Publish the new token only on commit.
+        const token=store.get("saveToken");
+        const op=read?store.get("state"):null;
+        let next,stale=false;
+        if(!read){
+          next=crypto.getRandomValues(new Uint32Array(4)).join("-");
+          token.onsuccess=()=>{
+            stale=token.result!==saveToken;
+            if(stale)return;
+            store.put(data,"state");
+            store.put(next,"saveToken");
+          };
+        }
+        tx.oncomplete=()=>{
+          db.close();
+          if(stale)return reject(new StaleSaveError());
+          if(!read)saveToken=next;
+          else if(!storageReady)saveToken=token.result;
+          resolve(op?.result);
+        };
         tx.onabort=()=>{db.close();reject(tx.error||closed())};
       }catch(error){
         db.close();
@@ -105,6 +128,7 @@ async function storeState(data=s){
   writeQueue=pending.catch(()=>{});
   try{await pending}
   catch(error){
+    if(error instanceof StaleSaveError)throw error;
     if(error?.name==="QuotaExceededError")throw Error("保存できません。端末の空き容量を確認してください");
     throw Error("保存できませんでした。再度お試しください。続く場合はデータ管理から書き出してください");
   }
