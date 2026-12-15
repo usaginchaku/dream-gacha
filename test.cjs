@@ -192,9 +192,9 @@ test('画面に収まらないシリーズ名・条件もプロンプトには�
   const text=compose(s);
   for (const value of [c.series,s.draft.situation,s.draft.extra]) assert.ok(text.includes(value));
 });
-test('Ver.0.2.6 の第8章のみ差し替え、成人AUは明示時のみ',()=>{
+test('Ver.0.2.7 の第8章のみ差し替え、成人AUは明示時のみ',()=>{
   const s=initial();
-  assert.ok(s.base.startsWith('# 夢小説生成プロンプト Ver.0.2.6'));
+  assert.ok(s.base.startsWith('# 夢小説生成プロンプト Ver.0.2.7'));
   const [before,after]=s.base.split(/\{\{ここに.*?\}\}/);
   assert.ok(before.endsWith('## 8. 今回の条件\n\n'));
   assert.ok(after.startsWith('\n\n## 9.'));
@@ -245,6 +245,57 @@ test("人物資料の選択と明示指定の優先を全出力先で共有す�
   s.draft.personal={common:"",work:""};
   assert.doesNotMatch(compose(s),/【[^】]*人物資料】|【作品別の夢主設定/);
 });
+test("0.2.6からの変更は版と第9章の冒頭二項だけで、旧標準も第8章の表現を保つ",()=>{
+  const old=new Function(source+";return standardBase026")();
+  assert.equal(require("node:crypto").createHash("sha256").update(old).digest("hex"),
+    "114b52259d846ab4098c0862de52a57617d081760763d95bb09db3a5e4e2d48c");
+  const update=text=>text.replace("Ver.0.2.6","Ver.0.2.7")
+    .replace("- 口癖や固有名詞を外しても、肝心な場面での選択とその理由に、その人物らしさが残るか。\n"+
+      "- シチュエーションの中心を場面として描いたか。どのやり取りに、この二人ならではの魅力が表れているか。",
+      "- 口癖や固有名詞を外しても、二人の着眼点や選択の理由から、それぞれの人柄と今の関係が伝わるか。\n"+
+      "- シチュエーションの中心を場面として描き、そこに至るきっかけも読者が自然に辿れるか。");
+  const s=initial();
+  assert.equal(s.base,update(old));
+  s.draft.personal={common:"休日は楽団で演奏する。",work:"演奏会の帰り道。"};
+  Object.assign(s.format,{voice:"文学的（現代語）",pov:"キャラクター視点・三人称",age:"全員成人AU"});
+  for(const model of ["generic","gemini","claude","muse","chatgpt"])for(const wrap of [false,true]){
+    Object.assign(s,{model,wrap});
+    for(const rel of ["二人とも自分の恋心に気づいている","恋愛には発展しない友情"]){
+      s.draft.relationship=rel;
+      const before=compose({...s,base:old});
+      assert.match(before,/【夢主設定・人物資料】/);
+      assert.match(before,/心の動きや言葉と仕草の機微/);
+      assert.match(before,/【関係性の補足】/);
+      assert.match(before,rel.startsWith("二人")?/二人とも自分の恋心は自覚している/:/結末まで友人として扱う/);
+      assert.equal(compose(s),update(before));
+    }
+  }
+});
+test("0.2.6の未編集標準を一度だけ更新し、手編集・復元・本棚・履歴・設定を保持する",()=>{
+  const [old,older]=new Function(source+";return [standardBase026,standardBase025]")();
+  const s=initial();
+  s.base=old;s.promptRevision="0.2.6";s.templates=[{time:1,base:older}];
+  s.style="短い会話を中心に";s.format.voice="文学的";
+  s.presets=[{id:"p",name:"練習用",auto:true,work:findChar(s).work,direction:"夕方"}];
+  s.books.push({id:"book",name:"保存済み",body:"本文",snap:snapshot(s),prompt:compose(s)});
+  s.history.push(snapshot(s));
+  for(const load of [validate,validateImport]){
+    const next=load(structuredClone(s));
+    assert.equal(next.promptRevision,"0.2.7");
+    assert.equal(next.base,initial().base);
+    for(const k of ["draft","books","history","presets","style","format"])assert.deepEqual(next[k],s[k]);
+    assert.deepEqual(load(next).templates.map(t=>t.base),[old,older]);
+    next.base=next.templates[0].base;
+    assert.equal(compose(load(next)),s.books[0].prompt);
+    for(const base of [old+"\n追記",older]){
+      const manual=load({...structuredClone(s),base});
+      assert.equal(manual.base,base);
+      assert.deepEqual(manual.templates,s.templates);
+    }
+  }
+  delete s.promptRevision;
+  assert.equal(validateImport(s).base,initial().base);
+});
 test("0.2.5の標準だけを更新し、戻したときに当時の文体・関係の推移を含む全文を再現する",()=>{
   const [old,older]=new Function(source+";return [standardBase025,standardBase024]")();
   assert.equal(require("node:crypto").createHash("sha256").update(old).digest("hex"),
@@ -261,7 +312,7 @@ test("0.2.5の標準だけを更新し、戻したときに当時の文体・関
   for(const load of [validate,validateImport]){
     const next=load(structuredClone(s));
     assert.equal(next.base,initial().base);
-    assert.equal(next.promptRevision,"0.2.6");
+    assert.equal(next.promptRevision,"0.2.7");
     for(const k of ["draft","format","books","history"])assert.deepEqual(next[k],s[k]);
     assert.deepEqual(validate(next).templates.map(t=>t.base),[old,older]);
     assert.doesNotMatch(compose(next),/物語の冒頭で|感情を自覚するまでの遠回り/);
@@ -292,7 +343,7 @@ test("0.2.4から更新しても夢主と執筆の補足・本棚を保ち、過
   for(const load of [validate,validateImport]){
     const next=load(structuredClone(s));
     assert.equal(next.base,initial().base);
-    assert.equal(next.promptRevision,"0.2.6");
+    assert.equal(next.promptRevision,"0.2.7");
     assert.deepEqual(next.books,s.books);
     assert.equal(chapter(compose(next)),chapter(before));
     assert.deepEqual(validate(next).templates.map(t=>t.base),[old,older]);
@@ -315,7 +366,7 @@ test("0.2.3の標準だけを一度更新し、保存作品、手編集、旧版
   s.books.push({id:"book",name:"旧作",body:"保存済み本文",snap:snapshot(s),prompt:compose(s)});
   const next=validateImport(structuredClone(s));
   assert.equal(next.base,initial().base);
-  assert.equal(next.promptRevision,"0.2.6");
+  assert.equal(next.promptRevision,"0.2.7");
   assert.deepEqual(next.books,s.books);
   assert.deepEqual(validate(next).templates.map(t=>t.base),[old]);
   for(const base of [old+"\n追記",SEED.base]){

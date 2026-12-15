@@ -42,10 +42,7 @@ const standardBase025=standardBase024.replace("Ver.0.2.4","Ver.0.2.5")
   .replaceAll("恋愛の山場","物語の山場")
   .replace("- その人物だからこそ成立する物語になっているか。\n- 今回描くよう指定された条件が一つの出来事と感情の流れに自然に統合されているか。",
     "- 口癖や固有名詞を外しても、肝心な場面での選択とその理由に、その人物らしさが残るか。\n- 指定された出来事の見せ場を描いたか。そこでのやり取りが次の行動や心の動きにつながっているか。");
-const previousBases=new Map([[SEED.base.trim(),"0.2.2"],[standardBase023.trim(),"0.2.3"],
-  [standardBase024.trim(),"0.2.4"],[standardBase025.trim(),"0.2.5"]]);
-const promptRevision="0.2.6";
-const standardBase=standardBase025.replace("Ver.0.2.5","Ver."+promptRevision)
+const standardBase026=standardBase025.replace("Ver.0.2.5","Ver.0.2.6")
   .replace(/この固定プロンプトに続く条件.*?執筆してください。/,
     "第8章の条件をすべて読み、次の方針に沿って短編夢小説を執筆してください。")
   .replace(/キャラクターを固有の思想[\s\S]*?(?=## 2\.)/,
@@ -71,6 +68,14 @@ const standardBase=standardBase025.replace("Ver.0.2.5","Ver."+promptRevision)
     "文体やリズム、温度感は第8章の指定に合わせ、指定のない部分は作品に合う自然な散文で書いてください。\n\n")
   .replace("- 指定された出来事の見せ場を描いたか。そこでのやり取りが次の行動や心の動きにつながっているか。",
     "- シチュエーションの中心を場面として描いたか。どのやり取りに、この二人ならではの魅力が表れているか。");
+const previousBases=new Map([[SEED.base.trim(),"0.2.2"],[standardBase023.trim(),"0.2.3"],
+  [standardBase024.trim(),"0.2.4"],[standardBase025.trim(),"0.2.5"],[standardBase026.trim(),"0.2.6"]]);
+const promptRevision="0.2.7";
+const standardBase=standardBase026.replace("Ver.0.2.6","Ver."+promptRevision)
+  .replace("- 口癖や固有名詞を外しても、肝心な場面での選択とその理由に、その人物らしさが残るか。",
+    "- 口癖や固有名詞を外しても、二人の着眼点や選択の理由から、それぞれの人柄と今の関係が伝わるか。")
+  .replace("- シチュエーションの中心を場面として描いたか。どのやり取りに、この二人ならではの魅力が表れているか。",
+    "- シチュエーションの中心を場面として描き、そこに至るきっかけも読者が自然に辿れるか。");
 const assists={generic:"",gemini:"要約に切り替えず、結末まで完成稿を書いてください。",chatgpt:"確認の過程は出力せず、完成稿を提示してください。",claude:"指定の出力形式を守り、解説を添えずに仕上げてください。",muse:"挨拶を省き、指定された語り口で完成稿を返してください。"};
 // A restored standard template should reproduce the wording of its chapter 8.
 const previousVoices={"文学的":"やや古風で品のある語彙、情緒と余韻のある密度の高い散文。繊細な知覚と生活の細部を拾い、感情を自覚するまでの連想や遠回り、身体や仕草に現れるまでの時間を描く。読者自身が感情を発見できる余白を残す。","文学的（現代語）":"地の文は今の生活に馴染む現代語で、具体的な知覚と連想を重ねた密度のある散文に。感情を自覚するまでの遠回りと余韻を残す。古めかしい言い回しは避け、台詞は原作や夢主の口調に従う。"};
