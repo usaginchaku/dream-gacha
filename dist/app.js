@@ -1172,6 +1172,12 @@ function stages(v=""){
   $("#stage").onchange=()=>{if(canDismiss())loadStage();else $("#stage").value=current};
   loadStage();
 }
+function backupName(){
+  const now=new Date(),pad=n=>String(n).padStart(2,"0");
+  const day=[now.getFullYear(),now.getMonth()+1,now.getDate()].map(pad).join("-");
+  const time=[now.getHours(),now.getMinutes(),now.getSeconds()].map(pad).join("-");
+  return "yume-gacha-"+day+"_"+time+".json";
+}
 function backup(){
   modal("データ管理",'<h3>バックアップ</h3>'+hint("キャラ・カルテ・条件・履歴・小説を含むデータを書き出します。ファイルの扱いにご注意ください。")+
     '<div class="flex">'+btn("export","全データを書き出す","file")+'</div><h3>データを読み込む</h3>'+
@@ -1219,7 +1225,7 @@ Object.assign(actions,{
     if(val("stage"))Object.assign(s.stages.find(x=>x.id===t.id),t);else s.stages.push(t);
     if(s.stage===t.id)s.world=t.worldMode;commit();back();message("舞台を保存しました")
   },
-  backup,export:()=>download("yume-gacha-"+new Date().toISOString().slice(0,10)+".json",JSON.stringify({schema:"yume-gacha.starlit",version:s.profileRevision,data:s})),
+  backup,export:()=>download(backupName(),JSON.stringify({schema:"yume-gacha.starlit",version:s.profileRevision,data:s})),
   import:async()=>{const data=context.next;if(!confirm("現在のデータを置き換えますか？"))return;await persistReplacement(data);s=data;edited=null;close();render();message("読み込みました")}
 });
 function twist(skip=[]){
