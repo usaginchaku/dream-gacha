@@ -631,7 +631,7 @@ function previewText(p){
 function profileMode(p){
   if(p.mode!=="inherit")return "独立";
   const count=Object.keys(p.overrides).length;
-  return "共通を継承"+(count?"・変更/除外 "+count+"件":"")+(p.includeWork?"・作品別あり":"");
+  return "共通を継承"+(p.intro?"・冒頭あり":"")+(count?"・変更/除外 "+count+"件":"")+(p.includeWork?"・作品別あり":"");
 }
 function personas(){
   const row=(v,title,sub)=>'<div class="listrow">'+ib("useDefault","標準に設定","star",v,s.defaultPersona===v)+
@@ -649,7 +649,11 @@ function editPersona(v,duplicate=false){
     select("profileMode","夢主設定",[["standalone","このプロフィールだけを使う"],["inherit","共通設定を引き継ぐ"]],p.mode)+
     '<div id="independent">'+(common.trim()?'<div class="flex">'+btn("copyCommon","共通からコピー","copy","chip")+
       btn("compareCommon","共通と比較して引き継ぐ","","chip")+'</div>':"")+'</div>'+
-    '<div id="inheritance"><p id="compareNotice" class="warning"></p><details id="editChanges"><summary id="changeSummary">共通設定の変更・除外</summary>'+
+    '<div id="inheritance"><p id="compareNotice" class="warning"></p>'+
+    '<details id="introBox"><summary>共通設定の前に追加（任意）</summary>'+
+    area("intro","冒頭",p.intro,3,"名前や出身など、先に伝えたいこと")+
+    '<div id="introAction"></div></details>'+
+    '<details id="editChanges"><summary id="changeSummary">共通設定の変更・除外</summary>'+
     '<div class="stack" id="changes"></div></details>'+check("includeWork","作品別設定も使う",p.includeWork)+'</div>'+
     '<div id="bioLabel"></div>'+area("bio","本文",p.body,6,"名前・年齢・性格・経歴など自由に")+
     '<details id="profilePreview"><summary>適用後の夢主設定を見る</summary><p id="previewInfo" class="hint"></p><div id="previewText" class="profileText"></div></details>'+
@@ -660,11 +664,11 @@ function editPersona(v,duplicate=false){
   context.mode=p.mode||"standalone";
   bindOverrides(p.overrides||{});
   $("#profileMode").onchange=switchProfileMode;
-  for(const key of ["bio","includeWork","work","series","auto","char"]){
-    $("#"+key).addEventListener(key==="bio"?"input":"change",updatePreview);
-  }
+  $("#introBox").open=!!p.intro;
+  for(const key of ["intro","bio"])$("#"+key).addEventListener("input",updatePreview);
+  for(const key of ["includeWork","work","series","auto","char"])$("#"+key).addEventListener("change",updatePreview);
   updatePreview();
-  watchEdits("nickname","bio","profileMode","includeWork",...scopeInputs);
+  watchEdits("nickname","intro","bio","profileMode","includeWork",...scopeInputs);
   const dirty=context.dirty,initialEdits=JSON.stringify(readOverrides());
   context.dirty=()=>dirty()||!!context.comparison||JSON.stringify(readOverrides())!==initialEdits;
 }
@@ -688,9 +692,35 @@ function readOverrides(){
   });
   return changes;
 }
-function personaFields(){
-  const mode=val("profileMode"),body=$("#bio").value;
-  return mode==="inherit"?{mode,body,includeWork:$("#includeWork").checked,overrides:readOverrides()}:{mode,body};
+function personaFields(mode=val("profileMode")){
+  const body=$("#bio").value,intro=$("#intro").value;
+  if(mode!=="inherit")return {mode,body};
+  return {mode,body,...(intro.trim()?{intro}:{}),includeWork:$("#includeWork").checked,overrides:readOverrides()};
+}
+// Only move a whole paragraph on request. A single line break can belong to it.
+function firstParagraph(text){
+  const start=text.search(/\S/);
+  if(start<0)return {first:text,rest:""};
+  const gap=/\n(?:[ \t　]*\n)+/.exec(text.slice(start));
+  if(gap){
+    const end=start+gap.index,rest=text.slice(end+gap[0].length);
+    if(rest.trim())return {first:text.slice(0,end),separator:gap[0],rest};
+  }
+  return {first:text,rest:""};
+}
+function moveIntro(){
+  const intro=$("#intro"),bio=$("#bio");
+  if(intro.value.trim()){
+    bio.value=intro.value+(bio.value?(context.separator||"\n\n")+bio.value:"");
+    intro.value="";
+  }else{
+    const {first,separator,rest}=firstParagraph(bio.value);
+    intro.value=first;
+    bio.value=rest;
+    context.separator=separator;
+  }
+  intro.scrollTop=bio.scrollTop=0;
+  updatePreview();
 }
 function previewPersona(item){
   const work=$("#auto").checked&&(val("work")||s.cast.find(c=>c.id===val("char"))?.work)||findChar(s).work;
@@ -700,8 +730,14 @@ function updatePreview(){
   const item=personaFields(),inherit=item.mode==="inherit";
   $("#independent").hidden=inherit;
   $("#inheritance").hidden=!inherit;
-  $("#bioLabel").textContent=inherit?"共通設定のあとに追加します。空欄でも保存できます。":"";
+  $("#bioLabel").textContent=inherit?"本文は共通設定のあとに追加します。空欄でも保存できます。":"";
   if(inherit){
+    const move=label=>btn("moveIntro",label,"","chip");
+    const action=$("#introAction");
+    if(item.intro)action.innerHTML=move("冒頭を本文に戻す");
+    else if(!item.body.trim())action.innerHTML="";
+    else if(firstParagraph(item.body).rest)action.innerHTML=move("本文の最初の段落を冒頭へ");
+    else action.innerHTML=move("本文をすべて冒頭へ")+hint("一部だけ移すには、本文の移したい部分のあとに空行を入れてください。");
     context.blocks.forEach((b,i)=>$("#replacement"+i).hidden=val("action"+i)!=="replace");
     $("#changeSummary").textContent="共通設定の変更・除外　"+Object.keys(item.overrides).length+"件";
   }
@@ -715,7 +751,7 @@ function switchProfileMode(){
   const mode=val("profileMode"),bio=$("#bio");
   if(mode===context.mode)return;
   if(mode==="standalone"){
-    const item={mode:"inherit",body:bio.value,includeWork:$("#includeWork").checked,overrides:readOverrides()};
+    const item=personaFields("inherit");
     const {profile}=previewPersona(item);
     if(!confirm("適用後の全文を独立した本文にしますか？ 保存後は共通の変更が反映されません。")){
       $("#profileMode").value=context.mode;return;
@@ -731,8 +767,11 @@ function switchProfileMode(){
     }
   }else if(bio.value===context.flattened){
     bio.value=context.append;
-  }else if(bio.value.trim()&&!confirm("今の本文を共通設定の末尾に追加します。コピー済みの部分がある場合は、キャンセルして「共通と比較して引き継ぐ」をお使いください。")){
-    $("#profileMode").value=context.mode;return;
+  }else{
+    if(bio.value.trim()&&!confirm("今の本文を共通設定の末尾に追加します。コピー済みの部分がある場合は、キャンセルして「共通と比較して引き継ぐ」をお使いください。")){
+      $("#profileMode").value=context.mode;return;
+    }
+    $("#intro").value="";
   }
   context.mode=mode;
   updatePreview();
@@ -744,6 +783,7 @@ function compareCommon(){
   context.comparison=true;
   context.blocks=proposal.blocks;
   context.mode=$("#profileMode").value="inherit";
+  $("#intro").value="";
   $("#bio").value=proposal.body;
   $("#includeWork").checked=false;
   bindOverrides(proposal.overrides);
@@ -758,7 +798,7 @@ function preference(x,status){
 }
 const cardFields=["基本情報","一人称・二人称・呼称","原作で確認できる特徴","口調・語彙","価値観・判断基準","対人関係・距離感","長所・欠点・弱み","趣味・習慣・生活感","個人的なキャラクター解釈","避けてほしい解釈"];
 Object.assign(actions,{
-  changeBlock,compareCommon,personas,editPersona:v=>editPersona(v),clonePersona:v=>{if(canDismiss())editPersona(v,true)},
+  changeBlock,compareCommon,moveIntro,personas,editPersona:v=>editPersona(v),clonePersona:v=>{if(canDismiss())editPersona(v,true)},
   copyCommon:()=>{
     const bio=$("#bio"),common=profileText(commonBlocks(s));
     if(bio.value===common)return;
@@ -784,11 +824,13 @@ Object.assign(actions,{
        !confirm("比較時から本文が変わりました。現在の内容で保存しますか？"))return;
     const next=v?s.personas.map(p=>{
       if(p.id!==v)return p;
-      const {overrides,includeWork,...rest}=p;
+      const {intro,overrides,includeWork,...rest}=p;
       return {...rest,...item};
     }):[...s.personas,item];
     const data=context.comparison?withBlocks(s,context.blocks):{...s};
     data.personas=next;
+    // Older clients must reject a profile they would silently render without its intro.
+    if(item.intro)data.profileRevision=3;
     await saveProfiles(data);
     personas();
   },
@@ -1034,7 +1076,7 @@ function stages(v=""){
 function backup(){
   modal("データ管理",'<h3>バックアップ</h3>'+hint("キャラ・カルテ・条件・履歴・小説を含むデータを書き出します。ファイルの扱いにご注意ください。")+
     '<div class="flex">'+btn("export","全データを書き出す","file")+'</div><h3>データを読み込む</h3>'+
-    hint("この版のバックアップ（v1・v2）、または旧版の完全バックアップ v4 に対応。旧版ではキャラ・候補・夢主・固定文・本棚などを取り込みます。旧版の絞り込みや版履歴は引き継ぎません。カルテと補足はオフで取り込むため適用範囲をご確認ください。")+
+    hint("この版のバックアップ（v1〜v3）、または旧版の完全バックアップ v4 に対応。旧版ではキャラ・候補・夢主・固定文・本棚などを取り込みます。旧版の絞り込みや版履歴は引き継ぎません。カルテと補足はオフで取り込むため適用範囲をご確認ください。")+
     '<label class="btn" for="file">JSONファイルを選択</label><input hidden type="file" id="file" accept=".json,application/json"><div id="info"></div>',"",settings);
   let selection=0;
   $("#file").onchange=async e=>{
@@ -1078,7 +1120,7 @@ Object.assign(actions,{
     if(val("stage"))Object.assign(s.stages.find(x=>x.id===t.id),t);else s.stages.push(t);
     if(s.stage===t.id)s.world=t.worldMode;commit();back();message("舞台を保存しました")
   },
-  backup,export:()=>download("yume-gacha-"+new Date().toISOString().slice(0,10)+".json",JSON.stringify({schema:"yume-gacha.starlit",version:2,data:s})),
+  backup,export:()=>download("yume-gacha-"+new Date().toISOString().slice(0,10)+".json",JSON.stringify({schema:"yume-gacha.starlit",version:s.profileRevision,data:s})),
   import:async()=>{const data=context.next;if(!confirm("現在のデータを置き換えますか？"))return;await persistReplacement(data);s=data;edited=null;close();render();message("読み込みました")}
 });
 function twist(skip=[]){

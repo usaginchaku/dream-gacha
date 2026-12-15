@@ -139,8 +139,8 @@ function withBlocks(s,blocks){
 function blockUsers(s,key){
   return s.personas.filter(p=>p.mode==="inherit"&&Object.hasOwn(p.overrides,key));
 }
-function profileText(blocks,changes={},extra=""){
-  const parts=[];
+function profileText(blocks,changes={},extra="",intro=""){
+  const parts=intro?[intro]:[];
   for(const block of blocks){
     const edit=Object.hasOwn(changes,block.id)?changes[block.id]:null;
     if(edit?.action==="exclude")continue;
@@ -152,7 +152,7 @@ function profileText(blocks,changes={},extra=""){
 }
 function resolvePersona(s,p,work){
   const inherit=p?.mode==="inherit";
-  const common=!p?profileText(commonBlocks(s)):inherit?profileText(commonBlocks(s),p.overrides,p.body):p.body;
+  const common=!p?profileText(commonBlocks(s)):inherit?profileText(commonBlocks(s),p.overrides,p.body,p.intro):p.body;
   return {common,work:!p||inherit&&p.includeWork?s.byWork[work]||"":"",label:p?p.name:"共通・作品別"};
 }
 // Suggest only exact, unique, whole-line matches. Unmatched runs with several
@@ -199,7 +199,7 @@ function splitBlock(block){
 function validateProfiles(s,fail){
   const record=v=>v&&typeof v==="object"&&!Array.isArray(v);
   const string=v=>typeof v==="string";
-  if(s.profileRevision!==undefined&&s.profileRevision!==2)fail();
+  if(s.profileRevision!==undefined&&![2,3].includes(s.profileRevision))fail();
   if(s.heroBlocks===undefined){
     if(!string(s.hero))fail();
   }else if(s.hero!==undefined||!Array.isArray(s.heroBlocks)||!s.heroBlocks.length||
@@ -209,21 +209,23 @@ function validateProfiles(s,fail){
   for(const p of s.personas){
     if(p.mode===undefined)p.mode="standalone";
     if(p.mode==="standalone"){
-      if(p.overrides!==undefined||p.includeWork!==undefined)fail();
+      if(p.overrides!==undefined||p.includeWork!==undefined||p.intro!==undefined)fail();
       continue;
     }
     if(p.mode!=="inherit"||typeof p.includeWork!=="boolean"||!record(p.overrides))fail();
+    if(p.intro!==undefined&&(s.profileRevision!==3||!string(p.intro)))fail();
     for(const [key,v] of Object.entries(p.overrides)){
       if(!ids.has(key)||!record(v))fail();
       if(v.action==="exclude"?v.body!==undefined:v.action!=="replace"||!string(v.body)||!v.body.trim())fail();
     }
   }
-  s.profileRevision=2;
+  s.profileRevision??=2;
 }
 function readBackup(data){
   if(data?.schema==="dream-gacha.full-backup"&&data.version===4)return validateImport(migrate(data.data));
-  if(data?.schema!=="yume-gacha.starlit"||![1,2].includes(data.version)||
-    (data.version===2&&(data.data?.profileRevision!==2||!Array.isArray(data.data.personas)||
+  if(data?.schema!=="yume-gacha.starlit"||![1,2,3].includes(data.version)||
+    (data.version===1&&data.data?.profileRevision===3)||
+    (data.version>=2&&(data.data?.profileRevision!==data.version||!Array.isArray(data.data.personas)||
       data.data.personas.some(p=>!p?.mode))))throw Error("未対応のバックアップです");
   return validateImport(data.data);
 }

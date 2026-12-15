@@ -927,6 +927,24 @@ test("破損した差分、重複ID、未知の版を読込前に拒否",()=>{
   }
   assert.throws(()=>readBackup({schema,version:3,data:initial()}));
 });
+test("冒頭は変更・除外後の共通設定より前。作品別の分離と保存時の設定を維持",()=>{
+  const s=inheritance(),p=s.personas[0],schema="yume-gacha.starlit";
+  s.profileRevision=3;p.intro="港町出身。";p.includeWork=true;
+  const expected="港町出身。\n21歳。\n旅が好き。\n在学中。";
+  assert.deepEqual(profiles(s),{common:expected,work:"作品の経歴。",label:p.name});
+  assert.ok(compose(s).includes("【夢主設定・人物資料】\n"+expected+"\n\n【作品別の夢主設定"));
+  const snap=snapshot(s);
+  s.heroBlocks[1].body="新しい趣味。";p.intro="新しい名前。";
+  assert.equal(profiles(s).common,"新しい名前。\n21歳。\n新しい趣味。\n在学中。");
+  restore(s,snap);assert.equal(profiles(s).common,expected);
+  for(const bad of [x=>x.personas[0].intro=123,x=>x.profileRevision=4,x=>{
+    const y=x.personas[0];delete y.includeWork;delete y.overrides;y.mode="standalone";
+  }]){
+    const data=structuredClone(s);bad(data);
+    assert.throws(()=>readBackup({schema,version:3,data}));
+  }
+  for(const version of [1,2])assert.throws(()=>readBackup({schema,version,data:s}));
+});
 test("3連の候補別に作品別設定を解決し、今回の夢主とプリセットの優先順を保つ",()=>{
   const s=inheritance(),ids=s.cast.filter(c=>!c.archived).filter((c,i,a)=>a.findIndex(x=>x.work===c.work)===i).slice(0,3).map(c=>c.id);
   s.cast.forEach(c=>{c.archived=!ids.includes(c.id);s.byWork[c.work]="作品 "+c.work});
