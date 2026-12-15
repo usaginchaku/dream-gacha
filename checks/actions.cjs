@@ -475,3 +475,15 @@ test("執筆設定の保存失敗時は文・履歴を確定せずフォーム�
   assert.equal(f.field("base").value,"別の固定文");
   assert.ok(f.context().dirty());
 });
+test("身長0は拒否し未反映のシチュ入力は閉じる前に確認",async()=>{
+  const f=fixture(()=>false);
+  const c=f.state().cast[0],before=structuredClone(c);
+  await f.act("manage");await f.act("editChar",c.id);
+  f.set("charHeight","0");
+  await assert.rejects(f.act("saveChar",c.id),/正の数/);
+  assert.deepEqual(c,before);
+  await f.act("pick","situation");
+  f.set("text","窓辺で読書");await f.act("close");
+  assert.ok(f.field("dialog").open);
+  assert.equal(f.field("text").value,"窓辺で読書");
+});

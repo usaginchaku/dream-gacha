@@ -381,6 +381,7 @@ function pick(k){
     '<div class="flex" id="category"></div><div class="stack" id="list"></div>',main("setValue","反映する","check",k));
   context.k=k;context.cat=s.filter.categories[k]||"";
   if(k==="relationship")setupBonds();
+  watchEdits("text","fixed");
   $("#query").oninput=pickList;pickList();
 }
 function pickList(){
@@ -430,7 +431,7 @@ function editChar(v){
   watchEdits("charName","charWork","charSeries","charHeight","charTags","charFav","charRest");
 }
 function saveChar(v){
-  const c=s.cast.find(c=>c.id===v)||{id:id()},height=Number(val("charHeight"))||null;
+  const c=s.cast.find(c=>c.id===v)||{id:id()},height=val("charHeight")===""?null:Number(val("charHeight"));
   if(!val("charName")||!val("charWork"))throw Error("名前と作品を入力してください");
   if($("#charHeight").validity.badInput||height!==null&&(!Number.isFinite(height)||height<=0))throw Error("身長は正の数で入力してください");
   if(c.id===s.draft.character&&(c.work!==val("charWork")||(c.series||"")!==val("charSeries")))resetCharacterSettings(s.draft);
