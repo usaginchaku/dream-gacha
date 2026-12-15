@@ -88,14 +88,19 @@ function transactionOnce(data){
         // Compare and write in one transaction. Publish the new token only on commit.
         const token=store.get("saveToken");
         const op=read?store.get("state"):null;
-        let next,stale=false;
+        let next,writeError,stale=false;
         if(!read){
           next=crypto.getRandomValues(new Uint32Array(4)).join("-");
           token.onsuccess=()=>{
             stale=token.result!==saveToken;
             if(stale)return;
-            store.put(data,"state");
-            store.put(next,"saveToken");
+            try{
+              store.put(data,"state");
+              store.put(next,"saveToken");
+            }catch(error){
+              writeError=error;
+              tx.abort();
+            }
           };
         }
         tx.oncomplete=()=>{
@@ -105,7 +110,7 @@ function transactionOnce(data){
           else if(!storageReady)saveToken=token.result;
           resolve(op?.result);
         };
-        tx.onabort=()=>{db.close();reject(tx.error||closed())};
+        tx.onabort=()=>{db.close();reject(writeError||tx.error||closed())};
       }catch(error){
         db.close();
         reject(error);
@@ -1236,7 +1241,7 @@ function backup(){
 }
 Object.assign(actions,{
   settings,writing,oldBase:()=>{$("#base").value=SEED.base},defaultBase:()=>{$("#base").value=standardBase},
-  saveWriting:()=>{
+  saveWriting:async()=>{
     if(!val("base"))throw Error("固定文を入力してください");
     const f={};
     for(const k of Object.keys(formats)){
@@ -1244,9 +1249,13 @@ Object.assign(actions,{
       if(k!=="age")f[k+"Text"]=val(k+"Text");
     }
     if(!validFormat(f))throw Error("カスタムの内容を入力してください");
-    s.avoid=val("avoid");s.format=f;delete s.draft.recipe;
-    if(s.base.trim()!==val("base"))s.templates=[{base:s.base,time:Date.now()},...s.templates].slice(0,10);
-    s.base=val("base");s.style=val("style");s.model=val("model");s.wrap=$("#wrap").checked;commit();back();message("保存しました")
+    const next={...s,avoid:val("avoid"),format:f,draft:{...s.draft},
+      base:val("base"),style:val("style"),model:val("model"),wrap:$("#wrap").checked};
+    delete next.draft.recipe;
+    if(s.base.trim()!==next.base)next.templates=[{base:s.base,time:Date.now()},...s.templates].slice(0,10);
+    await persistReplacement(next);
+    Object.assign(s,next);
+    render();back();message("保存しました");
   },
   pools:()=>pools(),poolTab:v=>{if($("#pool").value===s.pools[context.k].join("\n")||confirm("未保存の変更を破棄して切り替えますか？"))pools(v)},
   poolReset:()=>{$("#pool").value=stockPools()[context.k].join("\n")},

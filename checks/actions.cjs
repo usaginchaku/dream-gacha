@@ -466,3 +466,12 @@ test("整理後と再編集時は変更・除外だけを表示し、共通に�
   set("action3","replace");set("changed3","短髪");set("showInherited",false);
   assert.deepEqual(visible(),[3]);assert.equal(field("changed3").value,"短髪");
 });
+test("執筆設定の保存失敗時は文・履歴を確定せずフォームを保つ",async()=>{
+  const f=fixture(),before=structuredClone(f.state());
+  await f.act("writing");f.set("base","別の固定文");f.set("style","静かに");
+  f.failSave();
+  await assert.rejects(f.act("saveWriting"),/保存失敗/);
+  assert.deepEqual(f.state(),before);
+  assert.equal(f.field("base").value,"別の固定文");
+  assert.ok(f.context().dirty());
+});
