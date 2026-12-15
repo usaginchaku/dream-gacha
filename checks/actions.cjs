@@ -63,6 +63,16 @@ function fixture(confirm=()=>true){
   }
   return {...app,act,field,set,seen,files,copies};
 }
+test("手動で明言と非明言を重ねたときは該当する条件を案内し、原文のままコピーできる",async()=>{
+  const f=fixture(),d=f.state().draft;
+  d.situation="冗談で「好き」と言ったら、本気の「好き」が返ってくる";
+  d.extra="どちらも好きとは言わない";
+  await f.act("prompt");
+  assert.match(f.field("body").innerHTML,/「好き」と言葉にするシチュエーションと、好意を言葉にしない追加条件/);
+  await f.act("copy");
+  assert.ok(f.copies.at(-1).includes(d.situation)&&f.copies.at(-1).includes(d.extra));
+  assert.doesNotMatch(f.copies.at(-1),/そのまま使えます/);
+});
 test("全操作の呼び出し・画面遷移・変更の反映",async()=>{
   const f=fixture(),{act:a,field:el,set,compose}=f;
   const s=f.state(),footer=()=>el("actions").innerHTML;

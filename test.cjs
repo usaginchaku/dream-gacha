@@ -192,9 +192,9 @@ test('画面に収まらないシリーズ名・条件もプロンプトには�
   const text=compose(s);
   for (const value of [c.series,s.draft.situation,s.draft.extra]) assert.ok(text.includes(value));
 });
-test('Ver.0.2.5 の第8章のみ差し替え、成人AUは明示時のみ',()=>{
+test('Ver.0.2.6 の第8章のみ差し替え、成人AUは明示時のみ',()=>{
   const s=initial();
-  assert.ok(s.base.startsWith('# 夢小説生成プロンプト Ver.0.2.5'));
+  assert.ok(s.base.startsWith('# 夢小説生成プロンプト Ver.0.2.6'));
   const [before,after]=s.base.split(/\{\{ここに.*?\}\}/);
   assert.ok(before.endsWith('## 8. 今回の条件\n\n'));
   assert.ok(after.startsWith('\n\n## 9.'));
@@ -208,13 +208,14 @@ test('Ver.0.2.5 の第8章のみ差し替え、成人AUは明示時のみ',()=>{
 test("人物の判断と場面のつながりの指示は関係性や出力先を限定しない",()=>{
   const s=initial();
   const old=new Function(source+";return standardBase024")();
-  const limits=text=>text.slice(text.indexOf("## 2."),text.indexOf("## 3."));
+  const limits=text=>text.slice(text.indexOf("描写の上限："),text.indexOf("## 3."));
   assert.equal(limits(s.base),limits(old));
-  for(const phrase of ["好意の強さと","本来の思いやり","指定された行動ややり取り","第三者が関わる場合",
-    "夢主の人柄にそぐわない","気遣いや自制を描く場合","途中だった行動","口癖や固有名詞を外しても"]){
+  for(const phrase of ["好意の強さと","本来の思いやり","シチュエーションの中心となる行動ややり取り","第三者が関わる場合",
+    "夢主の人柄と相手との距離感","気遣いや自制を描く場合","途中だった行動","口癖や固有名詞を外しても",
+    "指定のない展開や結末","場所や状況だけが指定","この相手だからこそ","「今回だけの追加指定」を優先"]){
     assert.equal(s.base.split(phrase).length,2,phrase);
   }
-  assert.doesNotMatch(s.base,/恋愛的な緊張を作ってください|恋愛の山場/);
+  assert.doesNotMatch(s.base,/恋愛的な緊張を作ってください|恋愛の山場|やり取りが見せ場なら|今回だけの自由記述/);
   for(const model of ["generic","gemini","claude","muse","chatgpt"]){
     s.model=model;
     for(const rel of ["恋愛には発展しない友情","恋人同士"]){
@@ -244,12 +245,43 @@ test("人物資料の選択と明示指定の優先を全出力先で共有す�
   s.draft.personal={common:"",work:""};
   assert.doesNotMatch(compose(s),/【[^】]*人物資料】|【作品別の夢主設定/);
 });
-test("0.2.4の更新前後で第8章と本棚を保ち、過去の固定文から元の全文に戻せる",()=>{
+test("0.2.5の標準だけを更新し、戻したときに当時の文体・関係の推移を含む全文を再現する",()=>{
+  const [old,older]=new Function(source+";return [standardBase025,standardBase024]")();
+  assert.equal(require("node:crypto").createHash("sha256").update(old).digest("hex"),
+    "76a0004c5b40e6603b196b64991e91e374e4f8f3774ccb58a506b9654583d768");
+  const s=initial();
+  s.base=old;s.promptRevision="0.2.5";s.templates=[{time:1,base:older}];
+  s.draft.relationship="二人とも自分の恋心に気づいている";
+  s.format.voice="文学的（現代語）";
+  const before=compose(s);
+  assert.match(before,/感情を自覚するまでの遠回り/);
+  assert.match(before,/【関係の推移】\n物語の冒頭で/);
+  s.books.push({id:"book",name:"旧作",body:"本文",snap:snapshot(s),prompt:before});
+  s.history.push(snapshot(s));
+  for(const load of [validate,validateImport]){
+    const next=load(structuredClone(s));
+    assert.equal(next.base,initial().base);
+    assert.equal(next.promptRevision,"0.2.6");
+    for(const k of ["draft","format","books","history"])assert.deepEqual(next[k],s[k]);
+    assert.deepEqual(validate(next).templates.map(t=>t.base),[old,older]);
+    assert.doesNotMatch(compose(next),/物語の冒頭で|感情を自覚するまでの遠回り/);
+    next.base=next.templates[0].base;
+    assert.equal(compose(validateImport(next)),before);
+  }
+  for(const base of [old+"\n追記",older]){
+    const manual=validateImport({...structuredClone(s),base});
+    assert.equal(manual.base,base);assert.deepEqual(manual.templates,s.templates);
+  }
+  delete s.promptRevision;
+  assert.equal(validateImport(s).base,initial().base);
+});
+test("0.2.4から更新しても夢主と執筆の補足・本棚を保ち、過去の固定文から元の全文に戻せる",()=>{
   const [older,old]=new Function(source+";return [standardBase023,standardBase024]")();
   assert.equal(require("node:crypto").createHash("sha256").update(old).digest("hex"),
     "581aa177d06a2f63e365a4cb569546a71fb2c375ce504924c97e7c4ff6781560");
   const s=initial();
   s.base=old;s.promptRevision="0.2.4";s.templates=[{time:1,base:older}];
+  s.draft.relationship="恋人同士";
   s.draft.personal={common:"夢主の情報",work:"舞台別の情報"};
   s.presets=[{id:"p",name:"作品別",auto:true,work:findChar(s).work,direction:"短い夏の一日"}];
   const before=compose(s);
@@ -260,7 +292,7 @@ test("0.2.4の更新前後で第8章と本棚を保ち、過去の固定文か�
   for(const load of [validate,validateImport]){
     const next=load(structuredClone(s));
     assert.equal(next.base,initial().base);
-    assert.equal(next.promptRevision,"0.2.5");
+    assert.equal(next.promptRevision,"0.2.6");
     assert.deepEqual(next.books,s.books);
     assert.equal(chapter(compose(next)),chapter(before));
     assert.deepEqual(validate(next).templates.map(t=>t.base),[old,older]);
@@ -283,7 +315,7 @@ test("0.2.3の標準だけを一度更新し、保存作品、手編集、旧版
   s.books.push({id:"book",name:"旧作",body:"保存済み本文",snap:snapshot(s),prompt:compose(s)});
   const next=validateImport(structuredClone(s));
   assert.equal(next.base,initial().base);
-  assert.equal(next.promptRevision,"0.2.5");
+  assert.equal(next.promptRevision,"0.2.6");
   assert.deepEqual(next.books,s.books);
   assert.deepEqual(validate(next).templates.map(t=>t.base),[old]);
   for(const base of [old+"\n追記",SEED.base]){
@@ -662,6 +694,55 @@ test("舞台・世界観・同順位の優先順、旧データと破損バッ�
 });
 
 const bonds=new Function(source+'\nreturn {oldMeeting,meetingCrush,bondParts,bondText,bondConflict,bondChoices,clashes}')();
+test("関係性の補足は恋心の有無・自覚・相手への認識を区別し、文学的な文体でも自覚の時期を決めない",()=>{
+  const s=initial();
+  const note=relationship=>{
+    s.draft.relationship=relationship;
+    return compose(s).match(/【関係性の補足】\n([^\n]+)/)?.[1]||"";
+  };
+  for(const voice of ["文学的","文学的（現代語）"]){
+    s.format.voice=voice;
+    for(const rel of s.pools.relationship){
+      s.draft.relationship=rel;
+      const out=compose(s);
+      assert.doesNotMatch(out,/物語の冒頭で、誰が誰に惹かれ|感情を自覚するまで|【関係の推移】/);
+      assert.ok(out.includes("【関係性】\n"+rel+"\n"));
+    }
+  }
+  assert.match(note("まだ恋心はない"),/どちらにも恋心はない/);
+  assert.match(note("恋愛感情を自覚する前の友人同士"),/恋と捉えていない/);
+  assert.match(note("二人とも自分の恋心に気づいている"),/相手の気持ちをどこまで察しているか/);
+  assert.match(note("夢主だけ恋心を自覚済み。キャラだけが夢主の好意に気づいている"),/自覚していない側にも.*相手の気持ちについての認識/);
+  assert.match(note("キャラ側の片想い"),/指定された側だけ/);
+  assert.match(note("手紙を交わしてきた二人が初めて会う。恋愛には発展しない友情"),/手紙だけ.*結末まで友人/);
+  assert.equal(note("独自の出会い方"),"");
+  s.format.voice="カスタム";s.format.voiceText="この回だけ、独白で。";
+  assert.match(compose(s),/【文体・カスタム】\nこの回だけ、独白で。/);
+});
+test("好きと言い合う場面では双方の明言を禁じる条件だけを外す。固定、単独、3連、手入力を尊重",()=>{
+  const s=initial(),reply="冗談で「好き」と言ったら、本気の「好き」が返ってくる";
+  const deny=["どちらも好きとは言わない","好意をはっきり言葉にはしない"],one="夢主からは告白しない";
+  const other="夢主が告白しようとするが、言葉に詰まる";
+  assert.ok([reply,other].every(x=>s.pools.situation.includes(x)));
+  assert.ok([...deny,one].every(x=>s.pools.extra.includes(x)));
+  s.draft.situation=reply;
+  for(const extra of [...deny,one,"キャラからは直接告白しない","言葉より仕草に好意が出る"]){
+    assert.equal(bonds.clashes({...s.draft,extra}),deny.includes(extra),extra);
+  }
+  s.pools.extra=[...deny,one];s.locks.situation=true;
+  assert.equal(draw(s,"extra")[0].extra,one);
+  s.pools.extra=deny;
+  assert.throws(()=>draw(s,"extra"),/固定や絞り込み/);
+  s.pools.situation=[reply,other];s.draft.extra=deny[0];
+  s.locks={extra:true};
+  assert.equal(draw(s,"situation")[0].situation,other);
+  s.locks={relationship:true,character:true};
+  for(const d of draw(s,null,3))assert.equal(d.situation,other);
+  s.pools.situation=[reply];
+  assert.throws(()=>draw(s),/固定や絞り込み/);
+  assert.ok(compose(s).includes("【シチュエーション】\n"+reply));
+  assert.ok(compose(s).includes("【追加条件】\n"+deny[0]));
+});
 test("標準の関係性を軸ごとに分解し、矛盾なく編集できる",()=>{
   const s=initial();
   assert.ok(!s.pools.relationship.includes(bonds.oldMeeting));
