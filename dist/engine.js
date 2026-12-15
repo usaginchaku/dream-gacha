@@ -7,7 +7,6 @@ const unique=a=>[...new Set(a)];
 const id=()=>crypto.randomUUID();
 const defaultFilter=()=>({work:"",series:"",tag:"",favorites:false,min:"",max:"",categories:{}});
 const castRevision=3;
-const promptRevision="0.2.3";
 const wordingRevision=2;
 const legacyHero=SEED.hero.replace("ネームレスの夢主","ネームレス主人公");
 const dreamProfile=text=>text===legacyHero?SEED.hero:text;
@@ -182,7 +181,10 @@ function compose(s){
   add("風習と舞台",settingNote(s,c,d));
   add("関係の推移",timeline(d.relationship,d.situation));
   if(Object.hasOwn(openIdeas,d.extra))add("発想の方向",openIdeas[d.extra]);
-  add("物語に織り込むひとひねり",d.twist);add("補助シチュ",d.sub);add("夢主設定",p.common);add("作品別の夢主設定・"+c.work,p.work);
+  add("物語に織り込むひとひねり",d.twist);add("補助シチュ",d.sub);
+  const profileLabel=s.base.trim()===standardBase.trim()?"夢主設定・人物資料":"夢主設定";
+  add(profileLabel,p.common);
+  add("作品別の"+profileLabel+"・"+c.work,p.work);
   for(const n of notesFor(s))add((n.char?"キャラカルテ":"補足設定")+"・"+n.title,n.body);
   add("文章の好み",f.style??s.style);add("執筆の補足",f.direction);add("今回だけの追加指定",d.free);add("越えない一線・本文で避ける要素",unique([s.avoid,f.exclude].filter(Boolean)).join("\n"));
   const conditions=chunks.join("\n\n");
@@ -380,7 +382,9 @@ function validate(s){
   upgradeEncounters(s);
   checkTwist(s.draft);
   if(s.promptRevision!==promptRevision){
-    if(s.base.trim()===SEED.base.trim()){
+    // A 0.2.3 installation may have deliberately switched back to 0.2.2.
+    const base=s.base.trim();
+    if(base===standardBase023.trim()||(base===SEED.base.trim()&&s.promptRevision!=="0.2.3")){
       s.templates.unshift({base:s.base,time:Date.now()});
       s.base=standardBase;
     }
