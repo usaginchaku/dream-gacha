@@ -141,12 +141,16 @@ function blockUsers(s,key){
 }
 function profileText(blocks,changes={},extra="",intro=""){
   const parts=intro?[intro]:[];
+  // A sentence split keeps the original line, even when its first part is excluded.
+  let line="";
   for(const block of blocks){
+    if(!block.inline&&line){parts.push(line);line=""}
     const edit=Object.hasOwn(changes,block.id)?changes[block.id]:null;
     if(edit?.action==="exclude")continue;
     const body=edit?edit.body:block.body;
-    if(body)parts.push(body);
+    if(body)line+=body;
   }
+  if(line)parts.push(line);
   if(extra)parts.push(extra);
   return parts.join("\n");
 }
@@ -189,21 +193,138 @@ function comparePersona(s,body){
   if(profileText(blocks,overrides,extra)!==body)return null;
   return {blocks,overrides,body:extra};
 }
-function splitBlock(block){
-  // Keep blank lines with the preceding paragraph. Splitting must be lossless.
-  const leading=block.body.match(/^\n*/)[0];
-  const parts=block.body.slice(leading.length).split(/\n(?=[^\n])/);
-  parts[0]=leading+parts[0];
-  return parts.map((body,i)=>i?{id:id(),title:"",body}:{...block,body});
+// Only split on explicit editing actions. Never infer a change from a load.
+function profilePieces(text,method){
+  if(method==="lines"){
+    const leading=text.match(/^\n*/)[0];
+    const lines=text.slice(leading.length).split(/\n(?=[^\n])/);
+    lines[0]=leading+lines[0];
+    return lines;
+  }
+  if(method==="sentences"){
+    const parts=[];
+    let start=0;
+    for(const match of text.matchAll(/。(?=[^\n」』])/g)){
+      parts.push(text.slice(start,match.index+1));
+      start=match.index+1;
+    }
+    return [...parts,text.slice(start)];
+  }
+  // For an arbitrary cut the user inserts one newline in a scratch copy.
+  const {cut}=method;
+  let pos=0;
+  while(pos<text.length&&text[pos]===cut[pos])pos++;
+  if(!pos||pos===text.length||cut[pos]!=="\n"||cut.slice(pos+1)!==text.slice(pos)||
+     /[\uD800-\uDBFF]/.test(text[pos-1]))throw Error("本文は変えずに、分けたい位置に改行を1つだけ入れてください");
+  return [text.slice(0,pos),text.slice(pos)];
+}
+function splitBlock(block,method="lines"){
+  return profilePieces(block.body,method).map((body,i)=>i?
+    {id:id(),title:"",body,...(method==="lines"?{}:{inline:true})}:{...block,body});
+}
+// Align unique, ordered matches. Gaps remain explicit edits, never guessed links.
+// A run with no corresponding common line stays attached to a neighbour.
+function alignProfileParts(base,local,separator){
+  const positions=values=>{
+    const index=new Map();
+    values.forEach((v,i)=>index.set(v,index.has(v)?-1:i));
+    return index;
+  };
+  const a=positions(base),b=positions(local),anchors=[];
+  for(const [i,value] of base.entries()){
+    const j=b.get(value);
+    if(!value.trim()||a.get(value)!==i||!(j>=0))continue;
+    if(anchors.length&&anchors.at(-1)[1]>=j){anchors.length=0;break}
+    anchors.push([i,j]);
+  }
+  const bodies=Array(base.length).fill(""),links=new Set();
+  let x=0,y=0;
+  for(const [i,j] of [...anchors,[base.length,local.length]]){
+    const count=Math.min(i-x,j-y);
+    for(let k=0;k<count;k++)bodies[x+k]=local[y+k];
+    if(i<base.length){bodies[i]=local[j];links.add(i)}
+    if(y+count<j){
+      const extra=local.slice(y+count,j).join(separator);
+      const at=x+count-1;
+      if(at<0)bodies[0]=extra+separator+bodies[0];
+      else bodies[at]+=separator+extra;
+      links.delete(Math.max(0,at));
+    }
+    x=i+1;y=j+1;
+  }
+  return {bodies,links};
+}
+function splitOverrides(block,parts,method,edits,restoreLinks){
+  const edit=edits[block.id];
+  if(!edit)return edits;
+  const next={...edits},base=parts.map(part=>part.body);
+  delete next[block.id];
+  let bodies=[],links=new Set();
+  if(edit.action==="replace"){
+    if(edit.body===block.body){
+      bodies=base;links=new Set(base.map((_,i)=>i));
+    }else if(method==="lines"||method==="sentences"){
+      const local=profilePieces(edit.body,method);
+      ({bodies,links}=alignProfileParts(base,local,method==="lines"?"\n":""));
+    }else{
+      // Without an exact prefix or suffix there is no safe cut in the variant.
+      const start=edit.body.startsWith(base[0]),end=edit.body.endsWith(base[1]);
+      if(start===end)throw Error("個別の文章の区切りが特定できません。改行か句点で分けてください");
+      const cut=start?base[0].length:edit.body.length-base[1].length;
+      bodies=[edit.body.slice(0,cut),edit.body.slice(cut)];
+      links.add(start?0:1);
+    }
+  }
+  parts.forEach((part,i)=>{
+    if(restoreLinks&&links.has(i)&&bodies[i]===part.body)return;
+    next[part.id]=bodies[i]?{action:"replace",body:bodies[i]}:{action:"exclude"};
+  });
+  if(bodies.some(t=>t&&!t.trim())||profileText(parts,next)!==profileText([block],edits))
+    throw Error("元の本文を保てないため分割できません。空白や改行を確認してください");
+  return next;
+}
+// Stage all related edits together. Only the profile being reviewed may regain
+// links. Other profiles keep replacements (including intentional copies) fixed.
+function planProfileSplit(plan,index,method,key){
+  const block=plan.blocks[index],parts=splitBlock(block,method);
+  if(parts.length<2||parts.some(x=>!x.body.trim()))throw Error("分けられる箇所がありません");
+  const overrides=splitOverrides(block,parts,method,plan.overrides,true);
+  const personas=plan.personas.map(p=>{
+    if(p.id===key||p.mode!=="inherit"||!Object.hasOwn(p.overrides,block.id))return p;
+    try{return {...p,overrides:splitOverrides(block,parts,method,p.overrides,false)}}
+    catch{throw Error(p.name+" の内容を保てないため、分割できません")}
+  });
+  const blocks=plan.blocks.slice();
+  blocks.splice(index,1,...parts);
+  return {blocks,overrides,personas};
+}
+// Fallback for old independent copies with several edits in a row. Require at
+// least one unambiguous link, plus an exact round trip before offering a draft.
+function compareCopiedLines(s,text){
+  const blocks=commonBlocks(s),first=blocks[0];
+  if(!text.trim()||blocks.some(b=>b.inline||!b.body.trim()))return null;
+  const base={...first,body:profileText(blocks)};
+  const edits={[first.id]:{action:"replace",body:text}};
+  let plan={blocks,personas:s.personas,overrides:edits};
+  if(blocks.length===1){
+    if(!first.body.includes("\n"))return null;
+    plan=planProfileSplit(plan,0,"lines","");
+  }else{
+    if(blocks.some(b=>b.body.includes("\n")))return null;
+    plan.overrides=splitOverrides(base,blocks,"lines",edits,true);
+  }
+  if(!plan.blocks.some(b=>!plan.overrides[b.id])||profileText(plan.blocks,plan.overrides)!==text)return null;
+  return {...plan,body:""};
 }
 function validateProfiles(s,fail){
   const record=v=>v&&typeof v==="object"&&!Array.isArray(v);
   const string=v=>typeof v==="string";
-  if(s.profileRevision!==undefined&&![2,3].includes(s.profileRevision))fail();
+  if(s.profileRevision!==undefined&&![2,3,4].includes(s.profileRevision))fail();
   if(s.heroBlocks===undefined){
     if(!string(s.hero))fail();
   }else if(s.hero!==undefined||!Array.isArray(s.heroBlocks)||!s.heroBlocks.length||
-    !s.heroBlocks.every(b=>record(b)&&string(b.id)&&/^[\w-]+$/.test(b.id)&&!Object.hasOwn(Object.prototype,b.id)&&string(b.title)&&string(b.body)))fail();
+    !s.heroBlocks.every(b=>record(b)&&string(b.id)&&/^[\w-]+$/.test(b.id)&&!Object.hasOwn(Object.prototype,b.id)&&string(b.title)&&string(b.body)&&
+      (b.inline===undefined||s.profileRevision===4&&b.inline===true)))fail();
   const blocks=commonBlocks(s),ids=new Set(blocks.map(b=>b.id));
   if(ids.size!==blocks.length)fail();
   for(const p of s.personas){
@@ -213,7 +334,7 @@ function validateProfiles(s,fail){
       continue;
     }
     if(p.mode!=="inherit"||typeof p.includeWork!=="boolean"||!record(p.overrides))fail();
-    if(p.intro!==undefined&&(s.profileRevision!==3||!string(p.intro)))fail();
+    if(p.intro!==undefined&&(![3,4].includes(s.profileRevision)||!string(p.intro)))fail();
     for(const [key,v] of Object.entries(p.overrides)){
       if(!ids.has(key)||!record(v))fail();
       if(v.action==="exclude"?v.body!==undefined:v.action!=="replace"||!string(v.body)||!v.body.trim())fail();
@@ -223,8 +344,8 @@ function validateProfiles(s,fail){
 }
 function readBackup(data){
   if(data?.schema==="dream-gacha.full-backup"&&data.version===4)return validateImport(migrate(data.data));
-  if(data?.schema!=="yume-gacha.starlit"||![1,2,3].includes(data.version)||
-    (data.version===1&&data.data?.profileRevision===3)||
+  if(data?.schema!=="yume-gacha.starlit"||![1,2,3,4].includes(data.version)||
+    (data.version===1&&data.data?.profileRevision>=3)||
     (data.version>=2&&(data.data?.profileRevision!==data.version||!Array.isArray(data.data.personas)||
       data.data.personas.some(p=>!p?.mode))))throw Error("未対応のバックアップです");
   return validateImport(data.data);
