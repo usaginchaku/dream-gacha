@@ -192,9 +192,9 @@ test('画面に収まらないシリーズ名・条件もプロンプトには�
   const text=compose(s);
   for (const value of [c.series,s.draft.situation,s.draft.extra]) assert.ok(text.includes(value));
 });
-test('Ver.0.2.3 の第8章のみ差し替え、成人AUは明示時のみ',()=>{
+test('Ver.0.2.4 の第8章のみ差し替え、成人AUは明示時のみ',()=>{
   const s=initial();
-  assert.ok(s.base.startsWith('# 夢小説生成プロンプト Ver.0.2.3'));
+  assert.ok(s.base.startsWith('# 夢小説生成プロンプト Ver.0.2.4'));
   const [before,after]=s.base.split(/\{\{ここに.*?\}\}/);
   assert.ok(before.endsWith('## 8. 今回の条件\n\n'));
   assert.ok(after.startsWith('\n\n## 9.'));
@@ -204,6 +204,43 @@ test('Ver.0.2.3 の第8章のみ差し替え、成人AUは明示時のみ',()=>{
   assert.match(text,/コードブロックは使わない/);
   s.draft.free='全員成人のAU、花京院は32歳';
   assert.ok(compose(s).includes(s.draft.free));
+});
+test("人物資料の選択と明示指定の優先を全出力先で共有する",()=>{
+  const s=initial();
+  s.draft.personal={common:"毛先が肩に届く。",work:"地元で育った。"};
+  s.draft.free="声に気づく場面を描いてください。";
+  for(const model of ["generic","gemini","claude","muse","chatgpt"]){
+    s.model=model;
+    const t=compose(s);
+    assert.match(t,/本文で触れない事柄も含め、設定との整合性/);
+    assert.match(t,/最後まで描写しなくて構いません。.*明示的に描写を求められた要素は優先/);
+    assert.match(t,/言い換えや比喩を使うこと自体を目的にしたりしない/);
+    assert.match(t,/【夢主設定・人物資料】\n毛先が肩に届く。\n\n【作品別の夢主設定・人物資料・刀剣乱舞ONLINE】\n地元で育った。/);
+    assert.match(t,/【今回だけの追加指定】\n声に気づく場面を描いてください。/);
+    assert.match(t,/## 9\.[\s\S]*人物設定を紹介するためだけの描写や台詞/);
+  }
+  s.draft.personal={common:"",work:""};
+  assert.doesNotMatch(compose(s),/【[^】]*人物資料】|【作品別の夢主設定/);
+});
+test("0.2.3の標準だけを一度更新し、保存作品、手編集、旧版への切替を保つ",()=>{
+  const old=new Function(source+";return standardBase023")();
+  assert.ok(old.startsWith("# 夢小説生成プロンプト Ver.0.2.3"));
+  const s=initial();
+  s.promptRevision="0.2.3";s.base=old;
+  s.books.push({id:"book",name:"旧作",body:"保存済み本文",snap:snapshot(s),prompt:compose(s)});
+  const next=validateImport(structuredClone(s));
+  assert.equal(next.base,initial().base);
+  assert.equal(next.promptRevision,"0.2.4");
+  assert.deepEqual(next.books,s.books);
+  assert.deepEqual(validate(next).templates.map(t=>t.base),[old]);
+  for(const base of [old+"\n追記",SEED.base]){
+    const custom=validate({...structuredClone(s),base});
+    assert.equal(custom.base,base);
+    assert.deepEqual(custom.templates,[]);
+    assert.match(compose(custom),/【夢主設定】/);
+  }
+  next.base=old;
+  assert.equal(validate(next).base,old);
 });
 test('旧版からの自動更新は一度だけ、手編集と保存済みの文は保持',()=>{
   const s=initial(),base=s.base;
@@ -347,7 +384,7 @@ test("0.2.2の標準のみ移行。編集済み候補と共通・作品別・今
   assert.equal(next.templates[0].base,SEED.base);
   assert.equal(next.hero,s.hero);assert.deepEqual(next.byWork,s.byWork);
   assert.deepEqual(next.pools.extra,s.pools.extra);assert.ok(next.pools.relationship.includes("初対面"));
-  assert.match(compose(next),/今回\n\n【作品別の夢主設定・刀剣乱舞ONLINE】\n分岐/);
+  assert.match(compose(next),/今回\n\n【作品別の夢主設定・人物資料・刀剣乱舞ONLINE】\n分岐/);
   assert.doesNotMatch(compose(next),/成人女性の審神者/);
   next.base=SEED.base;validate(next);assert.equal(next.base,SEED.base);
 });
