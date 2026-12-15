@@ -388,7 +388,10 @@ test("改行・句点・手動の分割後も改行が増えず、v4 再読込�
   s.hero="27歳。歌が好き。\n青い帽子";const before=compose();
   await act("standard");assert.match(field("lineHint0").textContent,/2 項目/);
   await act("editPersona");set("nickname","別世界");set("profileMode","inherit");
-  await act("splitPersona","lines:0");await act("splitPersona","sentences:0");
+  set("showInherited",true);await act("splitPersona","lines:0");
+  assert.equal(field("part0").hidden,false);
+  await act("splitPersona","sentences:0");
+  assert.equal(field("part2").hidden,false);
   set("cut2","書き換え");await assert.rejects(act("splitPersona","manual:2"),/改行/);
   set("cut2","青い\n帽子");await act("splitPersona","manual:2");
   assert.equal(field("previewText").textContent,s.hero);
@@ -434,4 +437,32 @@ test("独立コピーに連続した相違があり別プロフィールが元�
   set("action3","");await act("savePersona");
   await act("profile");set("once",s.personas[1].id);assert.equal(field("common").value,"別名\n別の年齢\n趣味\n性格");
   set("once","他");assert.equal(field("common").value,"");
+});
+
+test("整理後と再編集時は変更・除外だけを表示し、共通に戻した項目は保存対象からも外す",async()=>{
+  const f=fixture(),{act,field,set}=f,s=f.state();
+  s.hero="年齢\n肌\n体格\n髪\n性格\n口調\n趣味";
+  const personal=s.hero.replace("肌","日焼け");
+  s.personas=[linkedProfile("海",{action:"replace",body:personal})];
+  const visible=()=>f.context().blocks.flatMap((_,i)=>field("part"+i).hidden?[]:[i]);
+  await act("editPersona","海");await act("splitPersona","organize");
+  assert.deepEqual(visible(),[1]);assert.equal(field("previewText").textContent,personal);
+  await act("savePersona","海");await act("editPersona","海");
+  assert.deepEqual(visible(),[1]);assert.equal(field("splitNotice").textContent,"");
+  assert.doesNotMatch(field("status1").textContent,/要確認/);
+  set("showInherited",true);assert.equal(visible().length,7);
+  assert.ok(!f.context().dirty());assert.equal(field("previewText").textContent,personal);
+  set("action4","exclude");set("showInherited",false);assert.deepEqual(visible(),[1,4]);
+  field("part1").open=true;set("action1","");
+  assert.deepEqual(visible(),[4]);assert.equal(field("part1").open,false);
+  assert.equal(field("previewText").textContent,"年齢\n肌\n体格\n髪\n口調\n趣味");
+  set("showInherited",true);await act("savePersona","海");
+  assert.deepEqual(s.personas[0].overrides,{[s.heroBlocks[4].id]:{action:"exclude"}});
+  await act("editPersona","海");assert.deepEqual(visible(),[4]);
+  set("action4","");await act("savePersona","海");await act("editPersona","海");
+  assert.deepEqual(visible(),[]);assert.equal(field("changeFilter").hidden,false);
+  assert.deepEqual(s.personas[0].overrides,{});assert.match(field("changeSummary").textContent,/変更なし/);
+  set("showInherited",true);assert.equal(visible().length,7);
+  set("action3","replace");set("changed3","短髪");set("showInherited",false);
+  assert.deepEqual(visible(),[3]);assert.equal(field("changed3").value,"短髪");
 });
